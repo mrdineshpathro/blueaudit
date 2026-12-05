@@ -27,10 +27,12 @@ def match_advisories(
     for adv in advs:
         pkg_name = adv.get("package") or adv.get("name")
         ver = adv.get("version")
+        # Missing identifiers are not wildcards; only exact evidence is actionable.
+        if not isinstance(pkg_name, str) or not pkg_name.strip() or not isinstance(ver, str) or not ver.strip():
+            continue
         for pkg in packages:
-            if pkg_name and pkg_name != pkg.get("package") and pkg_name != pkg.get("name"):
-                continue
-            if ver and ver != pkg.get("version"):
+            if pkg_name != (pkg.get("package") or pkg.get("name")) or ver != pkg.get("version"):
                 continue
             matches.append(adv)
+            break
     return matches

@@ -4,13 +4,14 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
 from .adapters.bleak_adapter import BleakAdapter
 from .adapters.bluez import BluezClassicAdapter
 from .adapters.fake import FakeAdapter
-from .adapters.controllers import select_controller
+from .adapters.controllers import list_controllers, select_controller
 from .advisories import load_offline_advisories, match_advisories
 from .capture import CaptureUnavailable, capture_hci, require_capture_authorized
 from .classic import SdpRecord
@@ -24,6 +25,7 @@ from .fuzz import GattFuzzer
 from .fuzz_profiles import fuzz_anomaly_report
 from .gatt import GattCharacteristic, GattProfile, GattService
 from .history import DeviceHistory
+from .inventory import Inventory
 from .models import Device
 from .monitor import monitor_devices
 from .orchestrator import run_pipeline
@@ -105,6 +107,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-banner", action="store_true", help="suppress startup banner")
     parser.add_argument("--own-link", action="append", default=[], help="optional own attribution link; no third-party links injected")
     sub = parser.add_subparsers(dest="command")
+
+    sub.add_parser("adapters", help="list kernel-visible Linux Bluetooth controllers")
 
     scan = sub.add_parser("scan", help="discover + combined audit + reports")
     scan.add_argument("--adapter", choices=["bleak", "bluez", "fake"], default="bleak")
@@ -252,6 +256,19 @@ def _build_parser() -> argparse.ArgumentParser:
     threat.add_argument("--owned", default="")
     threat.add_argument("--authorized", default="")
 
+    inventory = sub.add_parser("inventory", help="manage explicitly recorded local device inventory")
+    inventory.add_argument("--db", required=True, help="local SQLite inventory file")
+    inv_sub = inventory.add_subparsers(dest="inventory_command", required=True)
+    inv_add = inv_sub.add_parser("put", help="add or replace an inventory entry")
+    inv_add.add_argument("--address", required=True)
+    inv_add.add_argument("--name", default="")
+    inv_add.add_argument("--ownership", choices=["owned", "authorized", "unknown"], default="unknown")
+    inv_add.add_argument("--tag", action="append", default=[])
+    inv_add.add_argument("--notes", default="", help="local notes; do not enter secrets")
+    inv_sub.add_parser("list", help="list entries")
+    inv_remove = inv_sub.add_parser("remove", help="remove an entry")
+    inv_remove.add_argument("--address", required=True)
+
     hist = sub.add_parser("history", help="local SQLite history (no secrets/raw payloads)")
     hist.add_argument("--db", required=True)
     hist.add_argument("history_command", choices=["timeline", "purge"])
@@ -275,6 +292,10 @@ def main(argv: list[str] | None = None) -> int:
         print(render_banner(own_links=args.own_link))
 
     try:
+        if args.command == "adapters":
+            print(json.dumps(list_controllers(), indent=2))
+            return 0
+
         if args.command == "scan":
             scope = AuthorizationScope(owned_addresses=_split(args.owned), authorized_addresses=_split(args.authorized))
             adapter = _adapter(args.adapter, scope=scope, interface=args.interface)
@@ -483,6 +504,20 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(redact_sensitive(result.to_dict()), indent=2))
             return 0
 
+        if args.command == "inventory":
+            inventory = Inventory(args.db)
+            try:
+                if args.inventory_command == "put":
+                    inventory.put(args.address, args.name, args.ownership, args.tag, args.notes)
+                    print(json.dumps({"saved": True, "authorization_granted": False}))
+                elif args.inventory_command == "remove":
+                    print(json.dumps({"removed": inventory.remove(args.address)}))
+                else:
+                    print(json.dumps(inventory.list(), indent=2))
+            finally:
+                inventory.close()
+            return 0
+
         if args.command == "history":
             history = DeviceHistory(args.db)
             if args.history_command == "purge":
@@ -494,7 +529,7 @@ def main(argv: list[str] | None = None) -> int:
 
         parser.print_help()
         return 0
-    except (ScopeViolation, CaptureUnavailable, ValueError, OSError, RuntimeError, KeyError, TypeError, json.JSONDecodeError) as exc:
+    except (ScopeViolation, CaptureUnavailable, ValueError, OSError, RuntimeError, KeyError, TypeError, sqlite3.Error, json.JSONDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

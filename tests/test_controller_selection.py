@@ -6,7 +6,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from blueaudit.adapters.controllers import ControllerUnavailable, controller_address, select_controller
+from blueaudit.adapters.controllers import ControllerUnavailable, controller_address, list_controllers, select_controller
 from blueaudit.adapters.bleak_adapter import BleakAdapter
 from blueaudit.adapters.bluez import BluezClassicAdapter, parse_bluetoothctl_devices
 from blueaudit.cli import main
@@ -14,6 +14,18 @@ from blueaudit.scope import AuthorizationScope, ScopeViolation
 
 
 class ControllerSelectionTests(unittest.TestCase):
+    def test_listing_controllers_reports_unknown_status(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('blueaudit.adapters.controllers.sys.platform', 'linux'):
+            root = Path(tmp)
+            (root / 'hci2').mkdir()
+            (root / 'hci0').mkdir()
+            (root / 'hci0' / 'address').write_text('AA:BB:CC:DD:EE:FF')
+            result = list_controllers(sysfs=root)
+            self.assertEqual([x['interface'] for x in result], ['hci0', 'hci2'])
+            self.assertEqual(result[0]['address'], 'AA:BB:CC:DD:EE:FF')
+            self.assertIsNone(result[0]['powered'])
+            self.assertIsNone(result[1]['address'])
+
     def test_auto_and_explicit_linux_selection(self):
         with tempfile.TemporaryDirectory() as tmp, patch('blueaudit.adapters.controllers.sys.platform', 'linux'):
             path = Path(tmp)

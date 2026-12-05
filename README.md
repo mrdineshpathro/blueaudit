@@ -173,7 +173,7 @@ appears for each interactive hardware command, so you can choose a different ada
 when hardware changes. To skip the prompt, specify an interface directly:
 
 ```bash
-ls /sys/class/bluetooth
+blueaudit --no-banner adapters  # list kernel-visible controllers
 blueaudit --no-banner scan --interface hci2 --timeout 10
 ```
 
@@ -297,6 +297,23 @@ python3 -m compileall blueaudit
 ```
 
 No Bluetooth hardware is required for offline tests. Hardware behavior is not claimed verified by offline tests.
+
+## Local device inventory
+
+Record device metadata locally (do not put passwords, keys, or other secrets in notes):
+
+```bash
+blueaudit --no-banner inventory --db inventory.db put --address AA:BB:CC:DD:EE:FF \
+  --name "Lab headset" --ownership owned --tag lab
+blueaudit --no-banner inventory --db inventory.db list
+blueaudit --no-banner inventory --db inventory.db remove --address AA:BB:CC:DD:EE:FF
+```
+
+Inventory records are user-supplied metadata, **not proof of ownership or authorization**.
+They do not grant permission or change scan scope; provide `--owned` or `--authorized`
+explicitly for active operations. The database is local and is not encrypted by blueaudit.
+Offline firmware advisory matching requires an exact package and version in both the
+input and the imported advisory; a match is not proof that a device is vulnerable.
 
 ## 🔧 Troubleshooting (Kali Linux)
 
