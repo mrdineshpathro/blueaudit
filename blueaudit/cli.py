@@ -39,7 +39,7 @@ from .report import write_reports
 from .scope import AuthorizationScope, ScopeViolation
 from .threat_checks import AttackClass, check_attack_readiness, readiness_profile
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 def render_banner(tool_name: str = "blueaudit", own_links: list[str] | None = None) -> str:

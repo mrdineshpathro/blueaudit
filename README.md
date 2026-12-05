@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.1.0-2563eb" alt="Version 0.1.0">
+  <img src="https://img.shields.io/badge/Version-0.2.0-2563eb" alt="Version 0.2.0">
   <img src="https://img.shields.io/badge/Python-%3E%3D3.11-3776AB?logo=python&logoColor=white" alt="Python >= 3.11">
   <img src="https://img.shields.io/badge/Platform-Kali%20Linux%20%7C%20Linux-367BF0?logo=kali-linux&logoColor=white" alt="Kali Linux">
   <img src="https://img.shields.io/badge/License-MIT-green" alt="License MIT">
