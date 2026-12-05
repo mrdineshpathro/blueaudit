@@ -5,7 +5,8 @@ return unknown/None rather than inventing security guarantees.
 """
 from __future__ import annotations
 
-from typing import Any
+import asyncio
+from typing import Any, Callable
 
 from ..classic import SdpRecord
 from ..gatt import GattCharacteristic, GattProfile, GattService
@@ -73,6 +74,23 @@ class BleakAdapter:
             for raw in discovered:  # pragma: no cover - version compatibility
                 devices.append(_device_from_bleak(raw))
         return devices
+
+    async def discover_stream(self, timeout: float, on_device: Callable[[Device], None]) -> list[Device]:
+        """Stream first sightings while retaining the latest advertisement per address."""
+        _require_bleak()
+        devices: dict[str, Device] = {}
+
+        def detected(raw: Any, advertisement: Any) -> None:
+            device = _device_from_bleak(raw, advertisement)
+            key = device.address.upper()
+            first = key not in devices
+            devices[key] = device
+            if first:
+                on_device(device)
+
+        async with BleakScanner(detection_callback=detected, **self._adapter_kwargs()):  # type: ignore[misc]
+            await asyncio.sleep(max(0.0, timeout))
+        return list(devices.values())
 
     async def gatt_enumerate(self, address: str) -> GattProfile:
         self._require_scope(address)

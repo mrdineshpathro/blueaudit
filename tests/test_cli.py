@@ -38,14 +38,13 @@ class CliTests(unittest.TestCase):
                     "--adapter", "fake",
                     "--active",
                     "--owned", "AA",
-                    "--report-dir", tmp,
-                    "--formats", "json",
                 ])
             self.assertEqual(code, 0)
             text = out.getvalue()
             self.assertNotIn("Authorized owned/authorized testing only.", text.split("\n")[0])
-            report = json.loads((Path(tmp) / "blueaudit-report.json").read_text())
-            self.assertEqual(report["schema"], "blueaudit-report-v1")
+            events = [json.loads(line) for line in text.splitlines()]
+            self.assertEqual([event["event"] for event in events], ["scan_started", "scan_complete"])
+            self.assertEqual(list(Path(tmp).iterdir()), [])
 
     def test_firmware_command_local(self):
         with tempfile.TemporaryDirectory() as tmp:

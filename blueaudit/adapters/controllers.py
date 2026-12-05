@@ -97,3 +97,37 @@ def list_controllers(*, sysfs: Path = Path('/sys/class/bluetooth')) -> list[dict
         result.append({'interface': name, 'address': address, 'powered': None, 'blocked': None,
                        'capabilities': None})
     return result
+
+
+def controller_health(controllers: list[dict]) -> list[dict]:
+    """Query BlueZ read-only. Unavailable status remains unknown, never healthy."""
+    import shutil
+    import subprocess
+
+    results = []
+    for item in controllers:
+        result = dict(item)
+        result['name'] = None
+        result['advice'] = []
+        if not result.get('address'):
+            result['advice'].append('Controller address unavailable; check adapter and permissions.')
+        elif shutil.which('bluetoothctl') is None:
+            result['advice'].append('Install BlueZ bluetoothctl to check controller state.')
+        else:
+            try:
+                proc = subprocess.run(['bluetoothctl', 'show', result['address']], capture_output=True, text=True, timeout=5, check=False)
+                if proc.returncode:
+                    result['advice'].append('Could not query BlueZ; check Bluetooth service and permissions.')
+                else:
+                    powered = re.search(r'^\s*Powered:\s*(yes|no)\s*$', proc.stdout, re.MULTILINE | re.IGNORECASE)
+                    name = re.search(r'^\s*Name:\s*(.+)$', proc.stdout, re.MULTILINE)
+                    result['powered'] = powered.group(1).lower() == 'yes' if powered else None
+                    result['name'] = name.group(1).strip() if name else None
+                    if result['powered'] is False:
+                        result['advice'].append('Controller is off; check bluetoothctl power and rfkill.')
+                    elif result['powered'] is None:
+                        result['advice'].append('Power state unavailable; check Bluetooth service and permissions.')
+            except (OSError, subprocess.TimeoutExpired):
+                result['advice'].append('BlueZ query failed or timed out; check Bluetooth service and permissions.')
+        results.append(result)
+    return results

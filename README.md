@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Authorized Bluetooth (Classic + BLE) security auditing tool for Kali Linux.</b><br>
-  Discover, audit, and report on Bluetooth devices you own — local-first, no telemetry, unknown is never reported as secure.
+  Discover and audit Bluetooth devices you own — local-first, no telemetry, unknown is never reported as secure.
 </p>
 
 <p align="center">
@@ -47,7 +47,7 @@
 
 ## 📝 Description
 
-**blueaudit** is a Python security-auditing tool for Bluetooth Classic and Bluetooth Low Energy (BLE) devices. It discovers nearby devices, classifies them (headphones, earbuds/TWS, speakers, phones, and more), reviews advertising and privacy exposure, audits pairing/bonding, enumerates GATT services and Classic SDP profiles, performs authorized HCI capture to PCAP, runs safe bounded fuzzing only against your own isolated test peripheral, statically analyses legally obtained firmware, and generates local reports (JSON, HTML, PDF, SARIF, CSV, Markdown).
+**blueaudit** is a Python security-auditing tool for Bluetooth Classic and Bluetooth Low Energy (BLE) devices. It discovers nearby devices, classifies them (headphones, earbuds/TWS, speakers, phones, and more), reviews advertising and privacy exposure, audits pairing/bonding, enumerates GATT services and Classic SDP profiles, performs authorized HCI capture to PCAP, runs safe bounded fuzzing only against your own isolated test peripheral, statically analyses legally obtained firmware, and streams scan results to the terminal.
 
 Everything runs locally with **no telemetry**. Security facts that cannot be verified are reported as `unknown`/`unverified` — never as "secure". Active auditing is fail-closed behind an explicit authorization scope: passive discovery is never treated as permission to audit.
 
@@ -62,9 +62,9 @@ Everything runs locally with **no telemetry**. Security facts that cannot be ver
 - **Capture/analysis:** authorized HCI `btmon` to PCAP; optional sniffer pcap; read-only pcap; minimal HCI timeline; malformed-packet safe; no evidence mutation.
 - **Fuzzing:** owned isolated test peripheral only; safe bounded GATT cases; rate limit; restore original; audit results; no third-party targets.
 - **Firmware:** read-only legal-firmware static analysis; strings; secret marker scan without printing secret values; known private-key marker; entropy; embedded signature; sha256; signature not invented; no CVE claims without a source.
-- **Reports:** schema `blueaudit-report-v1`; local JSON; self-contained HTML; minimal local PDF; no remote assets; no telemetry.
-- **Pipeline:** combined discover + audit + classic + findings + reports.
-- **Powerful additions:** `monitor`, `snapshot`, `diff`, `gatt-diff`, `classic-diff`, `bonding-diff`, `pairing-review`, `probe`, `capture-safe`, `pcap-stats`, `replay`, safe fuzz profiles + `fuzz-anomaly`, `firmware-sbom`, `firmware-verify`, `firmware-diff`, `firmware-advisories`, `policy`, `finding-diff`, `history`, SARIF/CSV/Markdown/JSON/HTML/PDF reporting. All remain authorized-only, local-first, secret-safe, unknown-not-secure, no firmware flashing, no brute-force, no out-of-scope capture, no hardware claims.
+- **Terminal output:** live scan events, human-readable on a terminal or newline-delimited JSON for scripts; monitoring emits JSON samples. No automatic scan report files.
+- **Pipeline:** combined discovery, authorized audit, and terminal findings.
+- **Powerful additions:** `monitor`, `snapshot`, `diff`, `gatt-diff`, `classic-diff`, `bonding-diff`, `pairing-review`, `probe`, `capture-safe`, `pcap-stats`, `replay`, safe fuzz profiles + `fuzz-anomaly`, `firmware-sbom`, `firmware-verify`, `firmware-diff`, `firmware-advisories`, `policy`, `finding-diff`, `history`. All remain authorized-only, local-first, secret-safe, unknown-not-secure, no firmware flashing, no brute-force, no out-of-scope capture, no hardware claims.
 - **Defensive attack-class readiness:** `threat-check`, `scan --threat-profile attack-classes`; maps 20 attack classes to evidence + remediation: BlueSnarfing, BlueBugging, BlueBorne, BlueJacking, Bluetooth MITM, Bluetooth spoofing, Bluetooth eavesdropping, pairing downgrade, PIN brute-force readiness, Bluetooth DoS readiness, KNOB, BIAS, BLESA, SweynTooth, GATT Unauthorized Access, GATT Write Abuse, Replay Attack, BLE Tracking, BLE Relay Attack, and Just Works Pairing Abuse. **No offensive capability**; no unauthorized access, data extraction, message sending, impersonation, interception/manipulation, unauthorized listening, pairing downgrade, PIN brute-force, lockout bypass, flooding/jamming, DoS, or hardware claims. Unknown/unverified not secure.
 
 ## 📋 Requirements
@@ -137,14 +137,14 @@ Your prompt should now start with `(.venv)`.
 pip install '.[all]'
 
 # — or choose what you need:
-pip install .            # core only (offline/fake adapter, tests, reports)
+pip install .            # core only (offline/fake adapter and tests)
 pip install '.[ble]'     # core + bleak BLE backend
 pip install '.[dev]'     # core + pytest (for running the test suite)
 ```
 
 Notes:
 
-- The `classic` and `pdf` extras need no PyPI packages: Classic SDP uses the system BlueZ tools, and PDF reports use a minimal built-in local renderer.
+- The `classic` extra needs no PyPI packages: Classic SDP uses the system BlueZ tools.
 - Versions are resolved by pip at install time; nothing is pinned from memory.
 
 ### Step 7 — Verify the installation
@@ -153,11 +153,14 @@ Notes:
 blueaudit --version
 
 # Offline smoke test (no Bluetooth hardware needed):
-blueaudit --no-banner scan --adapter fake --formats json,html,pdf --report-dir reports
-ls reports
+blueaudit --no-banner scan --adapter fake
 ```
 
-If this succeeds, blueaudit is installed correctly. 🎉
+If this succeeds, blueaudit is installed correctly. 🎉 Scans show readable live terminal events (or newline-delimited JSON when output is redirected) and do not create report files.
+BLE sightings appear during the scan; findings and active-audit details appear as processing completes.
+The BlueZ Classic backend currently returns devices after its discovery window, rather than live.
+Monitoring prints each sample as it completes. The explicit `snapshot`, `capture`, and `history`
+commands can still write local data when requested; previously saved reports are not deleted.
 
 ### Step 8 — First real scan (your own devices only)
 
@@ -173,7 +176,7 @@ appears for each interactive hardware command, so you can choose a different ada
 when hardware changes. To skip the prompt, specify an interface directly:
 
 ```bash
-blueaudit --no-banner adapters  # list kernel-visible controllers
+blueaudit --no-banner adapters --health  # list controllers and query BlueZ power state
 blueaudit --no-banner scan --interface hci2 --timeout 10
 ```
 
@@ -190,8 +193,7 @@ Active auditing of a device **you own** (replace the address with your own devic
 
 ```bash
 blueaudit --no-banner scan --adapter bleak --active \
-  --owned AA:BB:CC:DD:EE:FF \
-  --formats json,html,pdf --report-dir reports
+  --owned AA:BB:CC:DD:EE:FF
 ```
 
 ### Step 9 — (Optional) Authorized HCI capture with `btmon`
@@ -222,14 +224,14 @@ rm -rf .venv                    # optional cleanup
 
 ```bash
 blueaudit --version
-blueaudit --no-banner scan --adapter fake --formats json,html,pdf --report-dir reports
+blueaudit --no-banner scan --adapter fake
 ```
 
 Real BLE scan (owned/authorized scope required for `--active`):
 
 ```bash
 blueaudit --no-banner scan --adapter bleak --timeout 5
-blueaudit --no-banner scan --adapter bleak --active --owned AA:BB:CC:DD:EE:FF --formats json,html,pdf
+blueaudit --no-banner scan --adapter bleak --active --owned AA:BB:CC:DD:EE:FF
 ```
 
 Capture (authorized environment or authorized address):
@@ -266,17 +268,46 @@ Show your own attribution links in the startup banner (optional; no third-party 
 blueaudit --own-link "https://github.com/mrdineshpathro" scan --adapter fake
 ```
 
+### Guided scan and terminal output
+
+Run the guided setup in an interactive terminal:
+
+```bash
+blueaudit guided
+```
+
+Choose a BLE, Classic, or offline fake backend, then passive discovery or an
+active audit. For active audits, supply the addresses you own or have explicit
+permission to test. Hardware selection follows the existing adapter prompt.
+Use `q` to cancel a menu. Inventory records never grant authorization.
+
+Scans choose a readable view on a terminal and newline-delimited JSON when
+redirected. Override the format if needed:
+
+```bash
+blueaudit --no-banner scan --adapter fake --output-style human
+blueaudit --no-banner scan --adapter fake --output-style json
+blueaudit --no-banner adapters --health
+```
+
+The health command queries BlueZ for the controller name and power state. It
+never changes controller settings. If unavailable, the status is unknown;
+blocked status and supported capabilities are not yet detected. BLE sightings
+are streamed as they arrive; the Classic backend remains buffered. Hardware
+behavior has not been verified on physical adapters. Explicit `snapshot`,
+`capture`, and `history` commands may still save data; normal scans do not
+write report files. Existing saved reports are not deleted.
+
 ## 🐍 Python API
 
 ```python
 from blueaudit.adapters.fake import FakeAdapter
 from blueaudit.orchestrator import run_pipeline
 from blueaudit.scope import AuthorizationScope
-from blueaudit.report import write_reports
 
 scope = AuthorizationScope(owned_addresses={"AA:BB:CC:DD:EE:FF"}, authorized_addresses=set())
 result = await run_pipeline(FakeAdapter(), scope, active=False)
-write_reports(result, "reports", formats={"json", "html", "pdf"})
+print(result.to_dict())
 ```
 
 ## 🛡️ Safety Model
@@ -287,7 +318,7 @@ write_reports(result, "reports", formats={"json", "html", "pdf"})
 - Capture requires authorized address or `authorized_environment=True`.
 - Weak-PIN checks don't print the PIN; don't brute-force third-party pairing; don't bypass lockout.
 - No third-party attribution is injected; own links are optional (`--own-link`, `own_links`).
-- Local reports may contain sensitive identifiers; protect/delete them.
+- Terminal output may contain sensitive device identifiers. Protect any terminal logs or files you explicitly save.
 
 ## 🧪 Testing
 

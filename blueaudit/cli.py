@@ -11,7 +11,7 @@ from pathlib import Path
 from .adapters.bleak_adapter import BleakAdapter
 from .adapters.bluez import BluezClassicAdapter
 from .adapters.fake import FakeAdapter
-from .adapters.controllers import list_controllers, select_controller
+from .adapters.controllers import controller_health, list_controllers, select_controller
 from .advisories import load_offline_advisories, match_advisories
 from .capture import CaptureUnavailable, capture_hci, require_capture_authorized
 from .classic import SdpRecord
@@ -24,6 +24,7 @@ from .firmware_verify import verify_firmware_authenticity
 from .fuzz import GattFuzzer
 from .fuzz_profiles import fuzz_anomaly_report
 from .gatt import GattCharacteristic, GattProfile, GattService
+from .guided import guided_scan_args
 from .history import DeviceHistory
 from .inventory import Inventory
 from .models import Device
@@ -35,9 +36,9 @@ from .policy import evaluate_policy
 from .probing import probe_protected_operation
 from .redact import redact_sensitive
 from .replay import replay_pcap_annotations
-from .report import write_reports
 from .scope import AuthorizationScope, ScopeViolation
 from .threat_checks import AttackClass, check_attack_readiness, readiness_profile
+from .terminal import render_event
 
 __version__ = "0.2.0"
 
@@ -108,18 +109,19 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--own-link", action="append", default=[], help="optional own attribution link; no third-party links injected")
     sub = parser.add_subparsers(dest="command")
 
-    sub.add_parser("adapters", help="list kernel-visible Linux Bluetooth controllers")
+    adapters = sub.add_parser("adapters", help="list kernel-visible Linux Bluetooth controllers")
+    adapters.add_argument("--health", action="store_true", help="query BlueZ for controller name and power state")
+    sub.add_parser("guided", help="interactive scan setup")
 
-    scan = sub.add_parser("scan", help="discover + combined audit + reports")
+    scan = sub.add_parser("scan", help="discover and audit; stream terminal events")
     scan.add_argument("--adapter", choices=["bleak", "bluez", "fake"], default="bleak")
     scan.add_argument("--interface", default=None, help="Linux HCI controller (default: auto-select)")
     scan.add_argument("--timeout", type=float, default=5.0)
+    scan.add_argument("--output-style", choices=["auto", "human", "json"], default="auto", help="terminal format; auto uses JSON when redirected")
     scan.add_argument("--active", action="store_true", help="active audit authorized targets")
     scan.add_argument("--owned", default="", help="comma-separated owned addresses")
     scan.add_argument("--authorized", default="", help="comma-separated authorized addresses")
     scan.add_argument("--classic", action=argparse.BooleanOptionalAction, default=True)
-    scan.add_argument("--report-dir", default="reports")
-    scan.add_argument("--formats", default="json,html,pdf", help="json,html,pdf,sarif,csv,markdown")
     scan.add_argument("--threat-profile", choices=["attack-classes"], default=None)
     scan.add_argument("--owned-test", action="store_true")
 
@@ -292,28 +294,35 @@ def main(argv: list[str] | None = None) -> int:
         print(render_banner(own_links=args.own_link))
 
     try:
+        if args.command == "guided":
+            return main(["--no-banner", *guided_scan_args()])
+
         if args.command == "adapters":
-            print(json.dumps(list_controllers(), indent=2))
+            controllers = list_controllers()
+            print(json.dumps(controller_health(controllers) if args.health else controllers, indent=2))
             return 0
 
         if args.command == "scan":
             scope = AuthorizationScope(owned_addresses=_split(args.owned), authorized_addresses=_split(args.authorized))
             adapter = _adapter(args.adapter, scope=scope, interface=args.interface)
-            result = asyncio.run(run_pipeline(adapter, scope, timeout=args.timeout, active=args.active, classic=args.classic))
+            style = ("human" if sys.stdout.isatty() else "json") if args.output_style == "auto" else args.output_style
+            def emit_event(kind: str, data: dict) -> None:
+                render_event(kind, data, style=style)
+
+            emit_event("scan_started", {"timeout_seconds": args.timeout, "active": args.active})
+            result = asyncio.run(run_pipeline(adapter, scope, timeout=args.timeout, active=args.active, classic=args.classic, on_event=emit_event))
             if result.notes and result.notes[0].startswith("Discovery failed;"):
                 print(f"error: {result.notes[0]}", file=sys.stderr)
                 return 2
             if args.threat_profile == "attack-classes":
                 scope_authorized = bool(scope.owned_addresses or scope.authorized_addresses)
                 threat_results = readiness_profile(evidence={}, scope_authorized=scope_authorized, owned_test=args.owned_test)
-                result.findings.extend(finding for threat in threat_results for finding in threat.findings)
-                result.notes.append("Attack-class readiness profile added; no attacks performed; unknown not secure; scope_authorized=%s." % scope_authorized)
-            result_path = Path(args.report_dir) / "blueaudit-result.json"
-            result_path.parent.mkdir(parents=True, exist_ok=True)
-            result_path.write_text(json.dumps(redact_sensitive(result.to_dict()), indent=2, default=str))
-            formats = {f.strip() for f in args.formats.split(",") if f.strip()}
-            paths = write_reports(result, args.report_dir, formats=formats, own_links=args.own_link)
-            print(json.dumps({"result": str(result_path), "reports": {k: str(v) for k, v in paths.items()}, "findings": len(result.findings)}, indent=2))
+                for threat in threat_results:
+                    for finding in threat.findings:
+                        result.findings.append(finding)
+                        emit_event("finding", finding.to_dict())
+                emit_event("note", {"message": "Attack-class readiness profile added; no attacks performed; unknown not secure.", "scope_authorized": scope_authorized})
+            emit_event("scan_complete", {"devices": len(result.devices), "findings": len(result.findings)})
             return 0
 
         if args.command == "capture":
@@ -369,14 +378,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "monitor":
             scope = AuthorizationScope(owned_addresses=_split(args.owned), authorized_addresses=_split(args.authorized))
             adapter = _adapter(args.adapter, scope=scope, interface=args.interface)
-            samples = asyncio.run(monitor_devices(adapter, scope, max_samples=args.max_samples, interval=args.interval, timeout=args.timeout))
-            if args.history_db:
-                history = DeviceHistory(args.history_db)
-                for sample in samples:
+            history = DeviceHistory(args.history_db) if args.history_db else None
+            def emit_sample(sample) -> None:
+                if history is not None:
                     for device in sample.devices:
                         if device.rssi is not None:
                             history.record_rssi(device.address, device.rssi, sample.timestamp)
-            print(json.dumps(redact_sensitive([s.to_dict() for s in samples]), indent=2))
+                print(json.dumps(redact_sensitive({"event": "sample", "data": sample.to_dict()}), default=str), flush=True)
+            try:
+                asyncio.run(monitor_devices(adapter, scope, max_samples=args.max_samples, interval=args.interval, timeout=args.timeout, on_sample=emit_sample))
+            finally:
+                if history is not None:
+                    history.conn.close()
             return 0
 
         if args.command == "snapshot":
