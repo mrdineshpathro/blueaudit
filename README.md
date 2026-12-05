@@ -262,7 +262,8 @@ blueaudit --no-banner threat-check --threat just_works_pairing_abuse --evidence 
 blueaudit --no-banner scan --adapter bleak --threat-profile attack-classes
 ```
 
-Show your own attribution links in the startup banner (optional; no third-party links are ever injected):
+The startup banner shows the author’s GitHub, Instagram and Buy Me a Coffee links. Use `--no-banner` to suppress it. When standard output is redirected, the banner is sent to standard error to keep JSON output clean. Color is used only on compatible terminals and respects `NO_COLOR`.
+You can add another attribution link:
 
 ```bash
 blueaudit --own-link "https://github.com/mrdineshpathro" scan --adapter fake
@@ -317,7 +318,7 @@ print(result.to_dict())
 - Fuzzing requires `owned_test=True`, authorized scope, rate limits, max payload, restore-original attempt, and no third-party targets.
 - Capture requires authorized address or `authorized_environment=True`.
 - Weak-PIN checks don't print the PIN; don't brute-force third-party pairing; don't bypass lockout.
-- No third-party attribution is injected; own links are optional (`--own-link`, `own_links`).
+- The banner displays the author’s links; additional attribution links are optional (`--own-link`).
 - Terminal output may contain sensitive device identifiers. Protect any terminal logs or files you explicitly save.
 
 ## 🧪 Testing

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sqlite3
 import sys
 import time
@@ -45,14 +46,35 @@ from .terminal import render_event
 __version__ = "0.3.0"
 
 
-def render_banner(tool_name: str = "blueaudit", own_links: list[str] | None = None) -> str:
-    lines = [
-        f"{tool_name} {__version__}",
-        "Authorized owned/authorized testing only. No telemetry. Local-first.",
-        "Passive discovery ≠ permission to audit; active/fuzz/capture requires authorization.",
+AUTHOR_LINKS = (
+    ("GitHub", "https://github.com/mrdineshpathro"),
+    ("Instagram", "https://www.instagram.com/mr_dineshpatro"),
+    ("Buy Me a Coffee", "https://buymeacoffee.com/mrdineshpathro"),
+)
+
+
+def render_banner(tool_name: str = "blueaudit", own_links: list[str] | None = None, *, color: bool = False) -> str:
+    """Render local attribution; caller enables ANSI only for compatible terminals."""
+    def clean(value: str) -> str:
+        return ''.join(ch if ch.isprintable() else f'\\x{ord(ch):02x}' for ch in value)
+
+    art = [
+        r"  ____  _    _   _ _____    _    _   _ ____ ___ _____",
+        r" | __ )| |  | | | | ____|  / \  | | | |  _ \_ _|_   _|",
+        r" |  _ \| |  | | | |  _|   / _ \ | | | | | | | |  | |  ",
+        r" | |_) | |__| |_| | |___ / ___ \| |_| | |_| | |  | |  ",
+        r" |____/|_____\___/|_____/_/   \_\___/|____/___| |_|  ",
     ]
-    for link in own_links or []:
-        lines.append(link)
+    title = "\n".join(art)
+    if color:
+        title = f"\033[1;36m{title}\033[0m"
+    lines = [title, f"  {clean(tool_name)} v{__version__}  |  Bluetooth security auditing",
+             "  ------------------------------------------------------------",
+             "  Authorized testing only  |  Local-first  |  No telemetry",
+             "  Passive discovery is not permission for active auditing.",
+             "", "  Created by Dinesh Pathro"]
+    lines.extend(f"  {label:<15} {url}" for label, url in AUTHOR_LINKS)
+    lines.extend(f"  Additional link {clean(link)}" for link in (own_links or []))
     return "\n".join(lines)
 
 
@@ -108,7 +130,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="blueaudit", description="Authorized Bluetooth security auditing")
     parser.add_argument("--version", action="store_true", help="print version and exit")
     parser.add_argument("--no-banner", action="store_true", help="suppress startup banner")
-    parser.add_argument("--own-link", action="append", default=[], help="optional own attribution link; no third-party links injected")
+    parser.add_argument("--own-link", action="append", default=[], help="add an attribution link to the banner")
     sub = parser.add_subparsers(dest="command")
 
     adapters = sub.add_parser("adapters", help="list kernel-visible Linux Bluetooth controllers")
@@ -296,7 +318,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if not args.no_banner:
-        print(render_banner(own_links=args.own_link))
+        banner_output = sys.stdout if sys.stdout.isatty() else sys.stderr
+        use_color = banner_output.isatty() and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb"
+        print(render_banner(own_links=args.own_link, color=use_color), file=banner_output, flush=True)
 
     try:
         if args.command == "guided":

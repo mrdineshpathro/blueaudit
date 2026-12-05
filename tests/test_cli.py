@@ -2,24 +2,45 @@ import io
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from blueaudit.cli import main, render_banner
 
 
 class CliTests(unittest.TestCase):
-    def test_banner_neutral_and_no_banner(self):
+    def test_banner_shows_author_and_safety(self):
         banner = render_banner(tool_name="blueaudit", own_links=[])
         self.assertIn("blueaudit", banner)
         self.assertIn("authorized", banner.lower())
-        self.assertNotIn("buymeacoffee", banner.lower())
-        self.assertNotIn("instagram", banner.lower())
-        self.assertNotIn("github.com", banner.lower())
+        self.assertIn("https://github.com/mrdineshpathro", banner)
+        self.assertIn("https://www.instagram.com/mr_dineshpatro", banner)
+        self.assertIn("https://buymeacoffee.com/mrdineshpathro", banner)
+        self.assertNotIn("\x1b", banner)
 
     def test_banner_own_links_configurable(self):
         banner = render_banner(tool_name="blueaudit", own_links=["https://example.invalid/me"])
         self.assertIn("https://example.invalid/me", banner)
+
+    def test_banner_colors_and_escape_untrusted_links(self):
+        banner = render_banner(own_links=['https://example.invalid/\x1b[2J'], color=True)
+        self.assertIn('\x1b[1;36m', banner)
+        self.assertIn('\\x1b[2J', banner)
+        self.assertNotIn('\x1b[2J', banner)
+
+    def test_redirected_scan_keeps_stdout_json_clean(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(main(['scan', '--adapter', 'fake']), 0)
+        self.assertEqual(json.loads(out.getvalue().splitlines()[0])['event'], 'scan_started')
+        self.assertIn('https://github.com/mrdineshpathro', err.getvalue())
+        self.assertNotIn('\x1b', err.getvalue())
+
+    def test_no_banner_suppresses_links(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(main(['--no-banner', 'scan', '--adapter', 'fake']), 0)
+        self.assertNotIn('mrdineshpathro', out.getvalue() + err.getvalue())
 
     def test_version_command(self):
         out = io.StringIO()
