@@ -10,8 +10,9 @@ from pathlib import Path
 from .adapters.bleak_adapter import BleakAdapter
 from .adapters.bluez import BluezClassicAdapter
 from .adapters.fake import FakeAdapter
+from .adapters.controllers import select_controller
 from .advisories import load_offline_advisories, match_advisories
-from .capture import CaptureUnavailable, capture_hci
+from .capture import CaptureUnavailable, capture_hci, require_capture_authorized
 from .classic import SdpRecord
 from .decode import read_pcap, timeline_events
 from .diffing import classic_profile_diff, diff_devices, diff_gatt, finding_baseline, finding_diff
@@ -83,13 +84,18 @@ def _sdp_from_list(data) -> list[SdpRecord]:
     return [SdpRecord(uuid=x.get("uuid", ""), service_name=x.get("service_name"), attributes=x.get("attributes", {})) for x in data]
 
 
-def _adapter(name: str, scope: AuthorizationScope | None = None):
+def _adapter(name: str, scope: AuthorizationScope | None = None, interface: str | None = None):
     if name == "fake":
+        if interface is not None:
+            raise ValueError("--interface cannot be used with the fake adapter.")
         return FakeAdapter()  # in-memory only; run_pipeline still applies scope.
+    selected = select_controller(interface)
+    if selected:
+        print(f"Using Bluetooth controller: {selected}", file=sys.stderr)
     if name == "bleak":
-        return BleakAdapter(scope=scope)
+        return BleakAdapter(scope=scope, interface=selected)
     if name == "bluez":
-        return BluezClassicAdapter(scope=scope)
+        return BluezClassicAdapter(scope=scope, interface=selected)
     raise ValueError(f"Unknown adapter: {name}")
 
 
@@ -102,6 +108,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     scan = sub.add_parser("scan", help="discover + combined audit + reports")
     scan.add_argument("--adapter", choices=["bleak", "bluez", "fake"], default="bleak")
+    scan.add_argument("--interface", default=None, help="Linux HCI controller (default: auto-select)")
     scan.add_argument("--timeout", type=float, default=5.0)
     scan.add_argument("--active", action="store_true", help="active audit authorized targets")
     scan.add_argument("--owned", default="", help="comma-separated owned addresses")
@@ -115,7 +122,7 @@ def _build_parser() -> argparse.ArgumentParser:
     cap = sub.add_parser("capture", help="authorized HCI capture via btmon to pcap")
     cap.add_argument("--output", required=True)
     cap.add_argument("--duration", type=float, default=10.0)
-    cap.add_argument("--interface", default="hci0")
+    cap.add_argument("--interface", default=None, help="Linux HCI controller (default: auto-select)")
     cap.add_argument("--owned", default="")
     cap.add_argument("--authorized", default="")
     cap.add_argument("--address", default=None)
@@ -128,6 +135,7 @@ def _build_parser() -> argparse.ArgumentParser:
     fw.add_argument("path")
 
     fuzz = sub.add_parser("fuzz", help="safe GATT fuzzing on owned isolated test peripheral")
+    fuzz.add_argument("--interface", default=None, help="Linux HCI controller (default: auto-select)")
     fuzz.add_argument("--address", required=True)
     fuzz.add_argument("--service", required=True)
     fuzz.add_argument("--characteristic", required=True)
@@ -141,6 +149,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     mon = sub.add_parser("monitor", help="continuous authorized RSSI/advertising monitor")
     mon.add_argument("--adapter", choices=["bleak", "bluez", "fake"], default="bleak")
+    mon.add_argument("--interface", default=None, help="Linux HCI controller (default: auto-select)")
     mon.add_argument("--owned", default="")
     mon.add_argument("--authorized", default="")
     mon.add_argument("--max-samples", type=int, default=10)
@@ -150,6 +159,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     snap = sub.add_parser("snapshot", help="single scan snapshot JSON")
     snap.add_argument("--adapter", choices=["bleak", "bluez", "fake"], default="bleak")
+    snap.add_argument("--interface", default=None, help="Linux HCI controller (default: auto-select)")
     snap.add_argument("--owned", default="")
     snap.add_argument("--authorized", default="")
     snap.add_argument("--timeout", type=float, default=5.0)
@@ -191,11 +201,12 @@ def _build_parser() -> argparse.ArgumentParser:
     probe.add_argument("--authorized", default="")
     probe.add_argument("--owned-test", action="store_true")
     probe.add_argument("--adapter", choices=["bleak", "bluez", "fake"], default="bleak")
+    probe.add_argument("--interface", default=None, help="Linux HCI controller (default: auto-select)")
 
     capsafe = sub.add_parser("capture-safe", help="safe authorized capture v2")
     capsafe.add_argument("--output", required=True)
     capsafe.add_argument("--duration", type=float, default=10.0)
-    capsafe.add_argument("--interface", default="hci0")
+    capsafe.add_argument("--interface", default=None, help="Linux HCI controller (default: auto-select)")
     capsafe.add_argument("--owned", default="")
     capsafe.add_argument("--authorized", default="")
     capsafe.add_argument("--address", default=None)
@@ -266,8 +277,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "scan":
             scope = AuthorizationScope(owned_addresses=_split(args.owned), authorized_addresses=_split(args.authorized))
-            adapter = _adapter(args.adapter, scope=scope)
+            adapter = _adapter(args.adapter, scope=scope, interface=args.interface)
             result = asyncio.run(run_pipeline(adapter, scope, timeout=args.timeout, active=args.active, classic=args.classic))
+            if result.notes and result.notes[0].startswith("Discovery failed;"):
+                print(f"error: {result.notes[0]}", file=sys.stderr)
+                return 2
             if args.threat_profile == "attack-classes":
                 scope_authorized = bool(scope.owned_addresses or scope.authorized_addresses)
                 threat_results = readiness_profile(evidence={}, scope_authorized=scope_authorized, owned_test=args.owned_test)
@@ -283,13 +297,18 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "capture":
             scope = AuthorizationScope(owned_addresses=_split(args.owned), authorized_addresses=_split(args.authorized))
+            require_capture_authorized(scope, address=args.address, authorized_environment=args.authorized_environment)
+            interface = select_controller(args.interface)
+            if interface is None:
+                raise CaptureUnavailable("HCI capture requires a Linux Bluetooth controller.")
+            print(f"Using Bluetooth controller: {interface}", file=sys.stderr)
             out = capture_hci(
                 output=args.output,
                 duration_seconds=args.duration,
                 scope=scope,
                 address=args.address,
                 authorized_environment=args.authorized_environment,
-                interface=args.interface,
+                interface=interface,
             )
             print(json.dumps({"pcap": str(out)}, indent=2))
             return 0
@@ -306,7 +325,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "fuzz":
             owned = _split(args.owned)
             scope = AuthorizationScope(owned_addresses=owned, authorized_addresses=_split(args.authorized))
-            adapter = BleakAdapter(scope=scope, owned_only_writes=True)
+            scope.require_authorized(args.address, active=True)
+            if not args.owned_test or not scope.is_owned(args.address):
+                raise ScopeViolation("GATT fuzzing requires --owned-test and an owned target.")
+            adapter = _adapter("bleak", scope=scope, interface=args.interface)
             fuzzer = GattFuzzer(adapter=adapter, scope=scope)
             result = asyncio.run(
                 fuzzer.fuzz_characteristic(
@@ -325,7 +347,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "monitor":
             scope = AuthorizationScope(owned_addresses=_split(args.owned), authorized_addresses=_split(args.authorized))
-            adapter = _adapter(args.adapter, scope=scope)
+            adapter = _adapter(args.adapter, scope=scope, interface=args.interface)
             samples = asyncio.run(monitor_devices(adapter, scope, max_samples=args.max_samples, interval=args.interval, timeout=args.timeout))
             if args.history_db:
                 history = DeviceHistory(args.history_db)
@@ -338,8 +360,11 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "snapshot":
             scope = AuthorizationScope(owned_addresses=_split(args.owned), authorized_addresses=_split(args.authorized))
-            adapter = _adapter(args.adapter, scope=scope)
+            adapter = _adapter(args.adapter, scope=scope, interface=args.interface)
             result = asyncio.run(run_pipeline(adapter, scope, timeout=args.timeout, active=args.active))
+            if result.notes and result.notes[0].startswith("Discovery failed;"):
+                print(f"error: {result.notes[0]}", file=sys.stderr)
+                return 2
             output = Path(args.output)
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text(json.dumps(redact_sensitive(result.to_dict()), indent=2, default=str))
@@ -385,14 +410,19 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "probe":
             scope = AuthorizationScope(owned_addresses=_split(args.owned), authorized_addresses=_split(args.authorized))
-            adapter = _adapter(args.adapter, scope=scope)
+            adapter = _adapter(args.adapter, scope=scope, interface=args.interface)
             result = asyncio.run(probe_protected_operation(adapter, args.address, args.service, args.characteristic, scope, owned_test=args.owned_test))
             print(json.dumps(result, indent=2))
             return 0
 
         if args.command == "capture-safe":
             scope = AuthorizationScope(owned_addresses=_split(args.owned), authorized_addresses=_split(args.authorized))
-            out = capture_hci(output=args.output, duration_seconds=args.duration, scope=scope, address=args.address, authorized_environment=args.authorized_environment, interface=args.interface)
+            require_capture_authorized(scope, address=args.address, authorized_environment=args.authorized_environment)
+            interface = select_controller(args.interface)
+            if interface is None:
+                raise CaptureUnavailable("HCI capture requires a Linux Bluetooth controller.")
+            print(f"Using Bluetooth controller: {interface}", file=sys.stderr)
+            out = capture_hci(output=args.output, duration_seconds=args.duration, scope=scope, address=args.address, authorized_environment=args.authorized_environment, interface=interface)
             print(json.dumps({"pcap": str(out)}, indent=2))
             return 0
 

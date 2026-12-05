@@ -8,12 +8,15 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import tempfile
+import time
 
 from ..classic import SdpRecord
 from ..gatt import GattProfile
 from ..models import Device
 from ..pairing import PairingInfo, PairingMode
 from ..scope import AuthorizationScope, ScopeViolation
+from .controllers import controller_address
 
 BLE_BASE = "0000{uuid:04x}-0000-1000-8000-00805f9b34fb"
 
@@ -32,7 +35,8 @@ def _norm_addr(address: str) -> str:
 def parse_bluetoothctl_devices(text: str) -> list[Device]:
     devices: list[Device] = []
     for line in text.splitlines():
-        line = line.strip()
+        line = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", line).strip()
+        line = re.sub(r"^\[[^]]*\]#\s*", "", line)
         if not line.startswith("Device "):
             continue
         parts = line.split(None, 2)
@@ -70,8 +74,9 @@ def parse_sdptool_records(text: str) -> list[SdpRecord]:
 
 
 class BluezClassicAdapter:
-    def __init__(self, scope: AuthorizationScope | None = None) -> None:
+    def __init__(self, scope: AuthorizationScope | None = None, interface: str | None = None) -> None:
         self.scope = scope
+        self.interface = interface
 
     def _require_scope(self, address: str) -> None:
         if self.scope is None:
@@ -85,13 +90,47 @@ class BluezClassicAdapter:
             return ""
         return proc.stdout
 
+    def _ctl(self, command: str, timeout: float, scan_seconds: float = 0) -> str:
+        if self.interface is None and not scan_seconds:
+            return self._run(["bluetoothctl", *command.split()], timeout=timeout)
+        address = controller_address(self.interface) if self.interface else None
+        # Keep one shell alive: bluetoothctl's selection is per process, not global.
+        # A temporary file avoids filling a pipe while discovery notifications arrive.
+        with tempfile.TemporaryFile(mode="w+t") as output:
+            proc = subprocess.Popen(["bluetoothctl"], stdin=subprocess.PIPE, stdout=output,
+                                    stderr=subprocess.STDOUT, text=True)
+            try:
+                assert proc.stdin is not None
+                if address:
+                    proc.stdin.write(f"select {address}\n")
+                if scan_seconds:
+                    proc.stdin.write("scan on\n")
+                    proc.stdin.flush()
+                    time.sleep(scan_seconds)
+                    proc.stdin.write("scan off\n")
+                proc.stdin.write(f"{command}\nquit\n")
+                proc.stdin.flush()
+                proc.wait(timeout=timeout + 5)
+            except (subprocess.TimeoutExpired, BrokenPipeError) as exc:
+                proc.kill()
+                proc.wait()
+                raise RuntimeError("bluetoothctl failed or timed out; check the Bluetooth service.") from exc
+            finally:
+                if proc.stdin:
+                    proc.stdin.close()
+            output.seek(0)
+            text = output.read()
+        lower = text.lower()
+        if proc.returncode != 0 or any(message in lower for message in (
+            "not available", "failed to select", "no default controller", "failed to start discovery", "no controller available"
+        )):
+            raise RuntimeError(f"bluetoothctl could not use {self.interface or 'the default controller'}; check Bluetooth is running and powered on.")
+        return text
+
     async def discover(self, timeout: float = 5.0) -> list[Device]:
         if shutil.which("bluetoothctl") is None:
             raise RuntimeError("bluetoothctl not found; install BlueZ.")
-        # Trigger scan briefly if supported; parsing works even if scan output varies.
-        self._run(["bluetoothctl", "--timeout", str(int(timeout)), "scan", "on"], timeout=timeout + 2.0)
-        self._run(["bluetoothctl", "scan", "off"], timeout=2.0)
-        text = self._run(["bluetoothctl", "devices"], timeout=5.0)
+        text = self._ctl("devices", timeout=5.0, scan_seconds=max(0.0, timeout))
         return parse_bluetoothctl_devices(text)
 
     async def gatt_enumerate(self, address: str) -> GattProfile:
@@ -105,14 +144,17 @@ class BluezClassicAdapter:
         self._require_scope(address)
         if shutil.which("sdptool") is None:
             raise RuntimeError("sdptool not found; install BlueZ sdptool.")
-        text = self._run(["sdptool", "browse", _norm_addr(address)], timeout=10.0)
+        text = self._run(["sdptool", *(["-i", self.interface] if self.interface else []), "browse", _norm_addr(address)], timeout=10.0)
         return parse_sdptool_records(text)
 
     async def reconnect(self, address: str) -> bool:
         self._require_scope(address)
+        normalized = _norm_addr(address)
+        if not re.fullmatch(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", normalized):
+            raise ValueError("Invalid Bluetooth device address.")
         if shutil.which("bluetoothctl") is None:
             return False
-        out = self._run(["bluetoothctl", "connect", _norm_addr(address)], timeout=10.0)
+        out = self._ctl(f"connect {normalized}", timeout=10.0)
         return "connection successful" in out.lower()
 
     async def is_encrypted(self, address: str) -> bool | None:

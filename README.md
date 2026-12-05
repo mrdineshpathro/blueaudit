@@ -166,6 +166,25 @@ Passive scan first — just look at what is around you:
 blueaudit --no-banner scan --adapter bleak --timeout 10
 ```
 
+On Linux, blueaudit lists detected HCI adapters and asks you to select one **before**
+the hardware operation starts. Enter the number shown (or `q` to cancel). The prompt
+appears for each interactive hardware command, so you can choose a different adapter
+when hardware changes. To skip the prompt, specify an interface directly:
+
+```bash
+ls /sys/class/bluetooth
+blueaudit --no-banner scan --interface hci2 --timeout 10
+```
+
+Without a terminal, blueaudit selects the lowest-numbered controller automatically.
+`--interface hciN` also works with `monitor`, `snapshot`, `probe`, `fuzz`,
+`capture`, and `capture-safe`. It selects hardware, while `--adapter` selects the
+software backend (`bleak`, `bluez`, or `fake`). The fake backend needs no hardware
+and does not accept `--interface`. On non-Linux systems Bleak uses its native default;
+manual HCI selection is Linux-only. Detection does not ensure that an adapter is powered
+or working, and selection does not power it on or unblock it. Use `bluetoothctl list`,
+`bluetoothctl show`, and Step 3 to check its status.
+
 Active auditing of a device **you own** (replace the address with your own device's):
 
 ```bash
