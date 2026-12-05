@@ -1,42 +1,205 @@
-# blueaudit
+<p align="center">
+  <img src="assets/logo.png" alt="blueaudit logo" width="240">
+</p>
 
-Authorized Bluetooth security auditing. **Test only devices you own or have explicit written permission to assess.**
+<h1 align="center">blueaudit</h1>
 
-No telemetry. Local-first. No third-party promo injected. No credential printing. No firmware flashing. No out-of-scope active auditing.
+<p align="center">
+  <b>Authorized Bluetooth (Classic + BLE) security auditing tool for Kali Linux.</b><br>
+  Discover, audit, and report on Bluetooth devices you own — local-first, no telemetry, unknown is never reported as secure.
+</p>
 
-## Status
+<p align="center">
+  <img src="https://img.shields.io/badge/Version-0.1.0-2563eb" alt="Version 0.1.0">
+  <img src="https://img.shields.io/badge/Python-%3E%3D3.11-3776AB?logo=python&logoColor=white" alt="Python >= 3.11">
+  <img src="https://img.shields.io/badge/Platform-Kali%20Linux%20%7C%20Linux-367BF0?logo=kali-linux&logoColor=white" alt="Kali Linux">
+  <img src="https://img.shields.io/badge/License-MIT-green" alt="License MIT">
+  <img src="https://img.shields.io/badge/Authorized%20Use%20Only-Yes-critical" alt="Authorized use only">
+</p>
 
-v0.1.0. Core logic is tested offline with a fake adapter. Hardware paths are adapter-based; verify on your owned adapter/device before relying on results. Unverified findings are marked `unverified`; unknown encryption/pairing/firmware authenticity is not reported as secure.
+<p align="center">
+  <a href="https://github.com/mrdineshpathro"><img src="https://img.shields.io/badge/GitHub-mrdineshpathro-181717?logo=github&logoColor=white" alt="GitHub"></a>
+  <a href="https://www.instagram.com/mr_dineshpatro"><img src="https://img.shields.io/badge/Instagram-mr_dineshpatro-E4405F?logo=instagram&logoColor=white" alt="Instagram"></a>
+  <a href="https://buymeacoffee.com/mrdineshpathro"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-mrdineshpathro-FFDD00?logo=buy-me-a-coffee&logoColor=black" alt="Buy Me a Coffee"></a>
+</p>
 
-## Features
+> ⚠️ **Authorized use only.** Test only devices you own or have explicit written permission to assess.
+> No telemetry. Local-first. No third-party promo injected. No credential printing. No firmware flashing. No out-of-scope active auditing.
 
-- Discovery: nearby classic + BLE devices; name/address/address type/class/appearance; RSSI; rough proximity; discoverable/connectable; MAC-randomization notes.
-- Classification: headphones, earbuds, TWS earbuds, speakers, phones, other; confidence/source.
-- Advertising/privacy: AD parsing; advertised services; identifier exposure; not individual tracking.
-- Pairing/bonding: Just Works vs Passkey/OOB/Numeric Comparison/legacy; Secure Connections; MITM; bonding/trusted review; weak/default PIN assessment without revealing PIN; owned reconnect test.
-- GATT: service/characteristic/descriptor enumeration; read/write/notify/indicate; encryption/auth status; exposed custom services; protected-operation checks.
-- Classic: SDP; A2DP/HFP/AVRCP/HSP; audio capabilities; firmware version where public; update authenticity where public; no flashing.
-- Capture/analysis: authorized HCI `btmon` to PCAP; optional sniffer pcap; read-only pcap; minimal HCI timeline; malformed-packet safe; no evidence mutation.
-- Fuzzing: owned isolated test peripheral only; safe bounded GATT cases; rate limit; restore original; audit results; no third-party targets.
-- Firmware: read-only legal-firmware static analysis; strings; secret marker scan without printing secret values; known private-key marker; entropy; embedded signature; sha256; signature not invented; no CVE claims without a source.
-- Reports: schema `blueaudit-report-v1`; local JSON; self-contained HTML; minimal local PDF; no remote assets; no telemetry.
-- Pipeline: combined discover + audit + classic + findings + reports.
-- Powerful additions: `monitor`, `snapshot`, `diff`, `gatt-diff`, `classic-diff`, `bonding-diff`, `pairing-review`, `probe`, `capture-safe`, `pcap-stats`, `replay`, safe fuzz profiles + `fuzz-anomaly`, `firmware-sbom`, `firmware-verify`, `firmware-diff`, `firmware-advisories`, `policy`, `finding-diff`, `history`, SARIF/CSV/Markdown/JSON/HTML/PDF reporting. All remain authorized-only, local-first, secret-safe, unknown-not-secure, no firmware flashing, no brute-force, no out-of-scope capture, no hardware claims.
-- Defensive attack-class readiness: `threat-check`, `scan --threat-profile attack-classes`; maps 20 attack classes to evidence + remediation: BlueSnarfing, BlueBugging, BlueBorne, BlueJacking, Bluetooth MITM, Bluetooth spoofing, Bluetooth eavesdropping, pairing downgrade, PIN brute-force readiness, Bluetooth DoS readiness, KNOB, BIAS, BLESA, SweynTooth, GATT Unauthorized Access, GATT Write Abuse, Replay Attack, BLE Tracking, BLE Relay Attack, and Just Works Pairing Abuse. **No offensive capability**; no unauthorized access, data extraction, message sending, impersonation, interception/manipulation, unauthorized listening, pairing downgrade, PIN brute-force, lockout bypass, flooding/jamming, DoS, or hardware claims. Unknown/unverified not secure.
+**Tags:** `bluetooth` · `bluetooth-security` · `ble` · `bluetooth-low-energy` · `security-audit` · `kali-linux` · `python` · `bluez` · `bleak` · `gatt` · `wireless-security` · `cybersecurity` · `infosec`
 
-## Stack
+---
 
-Python package. Core has no required external Python packages. Optional BLE backend: `bleak`. Linux capture uses BlueZ `btmon`. Classic SDP on real hardware requires platform BlueZ tooling/adapters. Versions are resolved at install/setup time; none are pinned from memory.
+## 📑 Table of Contents
+
+- [Description](#-description)
+- [Features](#-features)
+- [Requirements](#-requirements)
+- [Installation on Kali Linux (Step by Step)](#-installation-on-kali-linux-step-by-step)
+- [Usage](#-usage)
+- [Python API](#-python-api)
+- [Safety Model](#️-safety-model)
+- [Testing](#-testing)
+- [Troubleshooting](#-troubleshooting-kali-linux)
+- [Author & Support](#-author--support)
+- [Not Claimed](#-not-claimed)
+- [License](#-license)
+
+## 📝 Description
+
+**blueaudit** is a Python security-auditing tool for Bluetooth Classic and Bluetooth Low Energy (BLE) devices. It discovers nearby devices, classifies them (headphones, earbuds/TWS, speakers, phones, and more), reviews advertising and privacy exposure, audits pairing/bonding, enumerates GATT services and Classic SDP profiles, performs authorized HCI capture to PCAP, runs safe bounded fuzzing only against your own isolated test peripheral, statically analyses legally obtained firmware, and generates local reports (JSON, HTML, PDF, SARIF, CSV, Markdown).
+
+Everything runs locally with **no telemetry**. Security facts that cannot be verified are reported as `unknown`/`unverified` — never as "secure". Active auditing is fail-closed behind an explicit authorization scope: passive discovery is never treated as permission to audit.
+
+## ✨ Features
+
+- **Discovery:** nearby Classic + BLE devices; name/address/address type/class/appearance; RSSI; rough proximity; discoverable/connectable; MAC-randomization notes.
+- **Classification:** headphones, earbuds, TWS earbuds, speakers, phones, other; confidence/source.
+- **Advertising/privacy:** AD parsing; advertised services; identifier exposure; not individual tracking.
+- **Pairing/bonding:** Just Works vs Passkey/OOB/Numeric Comparison/legacy; Secure Connections; MITM; bonding/trusted review; weak/default PIN assessment without revealing PIN; owned reconnect test.
+- **GATT:** service/characteristic/descriptor enumeration; read/write/notify/indicate; encryption/auth status; exposed custom services; protected-operation checks.
+- **Classic:** SDP; A2DP/HFP/AVRCP/HSP; audio capabilities; firmware version where public; update authenticity where public; no flashing.
+- **Capture/analysis:** authorized HCI `btmon` to PCAP; optional sniffer pcap; read-only pcap; minimal HCI timeline; malformed-packet safe; no evidence mutation.
+- **Fuzzing:** owned isolated test peripheral only; safe bounded GATT cases; rate limit; restore original; audit results; no third-party targets.
+- **Firmware:** read-only legal-firmware static analysis; strings; secret marker scan without printing secret values; known private-key marker; entropy; embedded signature; sha256; signature not invented; no CVE claims without a source.
+- **Reports:** schema `blueaudit-report-v1`; local JSON; self-contained HTML; minimal local PDF; no remote assets; no telemetry.
+- **Pipeline:** combined discover + audit + classic + findings + reports.
+- **Powerful additions:** `monitor`, `snapshot`, `diff`, `gatt-diff`, `classic-diff`, `bonding-diff`, `pairing-review`, `probe`, `capture-safe`, `pcap-stats`, `replay`, safe fuzz profiles + `fuzz-anomaly`, `firmware-sbom`, `firmware-verify`, `firmware-diff`, `firmware-advisories`, `policy`, `finding-diff`, `history`, SARIF/CSV/Markdown/JSON/HTML/PDF reporting. All remain authorized-only, local-first, secret-safe, unknown-not-secure, no firmware flashing, no brute-force, no out-of-scope capture, no hardware claims.
+- **Defensive attack-class readiness:** `threat-check`, `scan --threat-profile attack-classes`; maps 20 attack classes to evidence + remediation: BlueSnarfing, BlueBugging, BlueBorne, BlueJacking, Bluetooth MITM, Bluetooth spoofing, Bluetooth eavesdropping, pairing downgrade, PIN brute-force readiness, Bluetooth DoS readiness, KNOB, BIAS, BLESA, SweynTooth, GATT Unauthorized Access, GATT Write Abuse, Replay Attack, BLE Tracking, BLE Relay Attack, and Just Works Pairing Abuse. **No offensive capability**; no unauthorized access, data extraction, message sending, impersonation, interception/manipulation, unauthorized listening, pairing downgrade, PIN brute-force, lockout bypass, flooding/jamming, DoS, or hardware claims. Unknown/unverified not secure.
+
+## 📋 Requirements
+
+| Requirement | Notes |
+|---|---|
+| Kali Linux | Debian-based; instructions below target Kali. Other Linux distros with BlueZ work similarly. |
+| Python | `>= 3.11` (check with `python3 --version`) |
+| Bluetooth adapter | USB BT adapter or built-in adapter visible to Kali (VMs need USB passthrough) — only needed for real hardware scans, not for offline tests |
+| System tools | `git`, `bluez` (`bluetoothctl`, `btmon`), `dbus`, `python3-venv` |
+| Python packages | None required for the core. Optional: `bleak` for real BLE scanning (`pip install '.[ble]'` or `'.[all]'`) |
+
+## 🐉 Installation on Kali Linux (Step by Step)
+
+### Step 1 — Update your Kali system
 
 ```bash
-pip install .          # core
-pip install '.[ble]'   # optional bleak BLE backend
-pip install '.[all]'   # core + optional backends available via Python
+sudo apt update
+sudo apt upgrade -y        # optional, recommended on a fresh install
 ```
 
-Harness note: pnpm applies to new Node projects; this tool is Python.
+### Step 2 — Install system dependencies
 
-## CLI
+```bash
+sudo apt install -y git python3 python3-pip python3-venv bluez bluez-tools dbus
+```
+
+- `bluez` provides the Bluetooth stack plus `bluetoothctl` and `btmon` (used by the `capture` command).
+- `python3-venv` lets you install blueaudit in an isolated virtual environment (see Step 5).
+
+Verify the Python version (must be 3.11 or newer):
+
+```bash
+python3 --version
+```
+
+### Step 3 — Enable the Bluetooth service and unblock the adapter
+
+```bash
+sudo systemctl enable --now bluetooth
+sudo rfkill unblock bluetooth
+bluetoothctl show        # should show "Powered: yes" after: bluetoothctl power on
+```
+
+> 💡 **VM users:** a hypervisor does not expose the host's built-in Bluetooth by default. Pass through a USB Bluetooth adapter to the Kali VM (e.g. VirtualBox/VMware USB filtering), or use a machine with a real adapter.
+
+### Step 4 — Clone the repository
+
+```bash
+git clone https://github.com/mrdineshpathro/blueaudit.git
+cd blueaudit
+```
+
+### Step 5 — Create and activate a virtual environment (recommended)
+
+Kali ships Python with PEP 668 "externally managed" protection, so a plain `pip install` into the system Python will be refused. A virtual environment avoids that cleanly:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+```
+
+Your prompt should now start with `(.venv)`.
+
+### Step 6 — Install blueaudit
+
+```bash
+# Full install: core + bleak BLE backend (recommended for real hardware)
+pip install '.[all]'
+
+# — or choose what you need:
+pip install .            # core only (offline/fake adapter, tests, reports)
+pip install '.[ble]'     # core + bleak BLE backend
+pip install '.[dev]'     # core + pytest (for running the test suite)
+```
+
+Notes:
+
+- The `classic` and `pdf` extras need no PyPI packages: Classic SDP uses the system BlueZ tools, and PDF reports use a minimal built-in local renderer.
+- Versions are resolved by pip at install time; nothing is pinned from memory.
+
+### Step 7 — Verify the installation
+
+```bash
+blueaudit --version
+
+# Offline smoke test (no Bluetooth hardware needed):
+blueaudit --no-banner scan --adapter fake --formats json,html,pdf --report-dir reports
+ls reports
+```
+
+If this succeeds, blueaudit is installed correctly. 🎉
+
+### Step 8 — First real scan (your own devices only)
+
+Passive scan first — just look at what is around you:
+
+```bash
+blueaudit --no-banner scan --adapter bleak --timeout 10
+```
+
+Active auditing of a device **you own** (replace the address with your own device's):
+
+```bash
+blueaudit --no-banner scan --adapter bleak --active \
+  --owned AA:BB:CC:DD:EE:FF \
+  --formats json,html,pdf --report-dir reports
+```
+
+### Step 9 — (Optional) Authorized HCI capture with `btmon`
+
+```bash
+blueaudit --no-banner capture --output capture.pcap --duration 10 --authorized-environment
+blueaudit --no-banner decode capture.pcap
+```
+
+Capture requires an authorized address or `--authorized-environment`, and uses the BlueZ `btmon` tool installed in Step 2.
+
+### Updating later
+
+```bash
+git pull
+pip install '.[all]'
+```
+
+### Uninstalling
+
+```bash
+deactivate                      # leave the virtual environment
+pip uninstall blueaudit         # run this inside the venv, before deactivate, if preferred
+rm -rf .venv                    # optional cleanup
+```
+
+## 🚀 Usage
 
 ```bash
 blueaudit --version
@@ -69,7 +232,22 @@ Owned-test GATT fuzzing (explicit; isolated test peripheral):
 blueaudit --no-banner fuzz --address AA:BB:CC:DD:EE:FF --service SERVICE_UUID --characteristic CHAR_UUID --owned-test --owned AA:BB:CC:DD:EE:FF
 ```
 
-## Python API
+Monitor, snapshot, and defensive threat-readiness checks:
+
+```bash
+blueaudit --no-banner monitor --adapter bleak --max-samples 10
+blueaudit --no-banner snapshot --adapter bleak --output snapshot.json
+blueaudit --no-banner threat-check --threat just_works_pairing_abuse --evidence evidence.json
+blueaudit --no-banner scan --adapter bleak --threat-profile attack-classes
+```
+
+Show your own attribution links in the startup banner (optional; no third-party links are ever injected):
+
+```bash
+blueaudit --own-link "https://github.com/mrdineshpathro" scan --adapter fake
+```
+
+## 🐍 Python API
 
 ```python
 from blueaudit.adapters.fake import FakeAdapter
@@ -82,7 +260,7 @@ result = await run_pipeline(FakeAdapter(), scope, active=False)
 write_reports(result, "reports", formats={"json", "html", "pdf"})
 ```
 
-## Safety model
+## 🛡️ Safety Model
 
 - Passive discovery is not permission to audit.
 - Active GATT/pairing/classic audit requires `AuthorizationScope.require_authorized`.
@@ -92,7 +270,7 @@ write_reports(result, "reports", formats={"json", "html", "pdf"})
 - No third-party attribution is injected; own links are optional (`--own-link`, `own_links`).
 - Local reports may contain sensitive identifiers; protect/delete them.
 
-## Testing
+## 🧪 Testing
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -101,6 +279,50 @@ python3 -m compileall blueaudit
 
 No Bluetooth hardware is required for offline tests. Hardware behavior is not claimed verified by offline tests.
 
-## Not claimed
+## 🔧 Troubleshooting (Kali Linux)
+
+| Problem | Fix |
+|---|---|
+| `externally-managed-environment` from pip | Use the virtual environment from Step 5 (`source .venv/bin/activate`) — do not force-install into the system Python. |
+| `blueaudit: command not found` | Activate the venv (`source .venv/bin/activate`), or reinstall with `pip install '.[all]'` from the repo root. |
+| No Bluetooth adapter found | Run Step 3 (`systemctl enable --now bluetooth`, `rfkill unblock bluetooth`, `bluetoothctl power on`). In a VM, pass through a USB BT adapter. |
+| Permission denied talking to Bluetooth/D-Bus | Make sure the `bluetooth` service and D-Bus are running (`systemctl status bluetooth dbus`), then log out/in or reboot. |
+| BLE scan finds nothing with `bleak` | Confirm `pip install '.[ble]'` was used, the adapter is powered (`bluetoothctl show`), and the target device is advertising/connectable. |
+| `btmon` not found during capture | Install BlueZ: `sudo apt install -y bluez` (Step 2). |
+| Python too old (`requires-python >= 3.11`) | Update Kali (`sudo apt update && sudo apt upgrade`) or use a newer `python3` from Kali's repositories. |
+
+## 👤 Author & Support
+
+Created and maintained by **Dinesh Pathro** ([@mrdineshpathro](https://github.com/mrdineshpathro)).
+
+| | Link |
+|---|---|
+| 💻 GitHub | [github.com/mrdineshpathro](https://github.com/mrdineshpathro) |
+| 📸 Instagram | [instagram.com/mr_dineshpatro](https://www.instagram.com/mr_dineshpatro) |
+| ☕ Buy Me a Coffee | [buymeacoffee.com/mrdineshpathro](https://buymeacoffee.com/mrdineshpathro) |
+
+If blueaudit helps your Bluetooth security work, consider supporting development — scan the QR code or tap the link above:
+
+<p align="center">
+  <a href="https://buymeacoffee.com/mrdineshpathro">
+    <img src="assets/qr-buymeacoffee.png" alt="Scan to support Dinesh Pathro on Buy Me a Coffee" width="200">
+  </a>
+  <br>
+  <a href="https://buymeacoffee.com/mrdineshpathro"><b>buymeacoffee.com/mrdineshpathro</b></a>
+</p>
+
+## 🚫 Not Claimed
 
 No full Wireshark-class BLE/classic decoder, no exhaustive SDP parser, no vendor firmware signature verification without vendor keys, no automatic CVE correlation without a source, no guarantee that unknown security flags mean insecure, no safe fuzzing of non-owned devices, no proof of reconnect security without hardware verification.
+
+## 📄 License
+
+MIT — see `pyproject.toml`.
+
+---
+
+<p align="center">
+  Made with ❤️ by <a href="https://github.com/mrdineshpathro">Dinesh Pathro</a> ·
+  <a href="https://www.instagram.com/mr_dineshpatro">Instagram</a> ·
+  <a href="https://buymeacoffee.com/mrdineshpathro">Buy Me a Coffee</a>
+</p>
