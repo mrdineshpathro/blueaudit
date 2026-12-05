@@ -5,12 +5,33 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "blueaudit"
 version = "0.1.0"
-description = "Authorized Bluetooth security auditing tool"
+description = "Authorized Bluetooth (Classic + BLE) security auditing tool for Kali Linux — local-first, no telemetry"
 requires-python = ">=3.11"
 readme = "README.md"
 license = { text = "MIT" }
-authors = [{ name = "blueaudit contributors" }]
+authors = [{ name = "Dinesh Pathro" }]
+keywords = [
+    "bluetooth",
+    "bluetooth-security",
+    "ble",
+    "bluetooth-low-energy",
+    "security-audit",
+    "kali-linux",
+    "python",
+    "bluez",
+    "bleak",
+    "gatt",
+    "wireless-security",
+    "cybersecurity",
+    "infosec",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/mrdineshpathro/blueaudit"
+Repository = "https://github.com/mrdineshpathro/blueaudit"
+Issues = "https://github.com/mrdineshpathro/blueaudit/issues"
+Author = "https://github.com/mrdineshpathro"
 
 [project.optional-dependencies]
 ble = ["bleak"]
