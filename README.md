@@ -24,13 +24,14 @@
 </p>
 
 > ⚠️ **Authorized use only.** Test only devices you own or have explicit written permission to assess.
-> No telemetry. Local-first. No third-party promo injected. No credential printing. No firmware flashing. No out-of-scope active auditing.
+> No telemetry. Local-first. No credential printing. No firmware flashing. No out-of-scope active auditing. Explicit captures and local data may contain sensitive information; protect them.
 
 
 ---
 
 ## 📑 Table of Contents
 
+- [Quick start](#-quick-start)
 - [Description](#-description)
 - [Features](#-features)
 - [Requirements](#-requirements)
@@ -39,10 +40,27 @@
 - [Python API](#-python-api)
 - [Safety Model](#️-safety-model)
 - [Testing](#-testing)
+- [Local device inventory](#local-device-inventory)
+- [Physical adapter verification](#physical-adapter-verification-checklist)
 - [Troubleshooting](#-troubleshooting-kali-linux)
 - [Author & Support](#-author--support)
 - [Not Claimed](#-not-claimed)
 - [License](#-license)
+
+## ⚡ Quick start
+
+Already installed? Start with an offline check, then choose your adapter in the
+guided menu:
+
+```bash
+blueaudit --version
+blueaudit --no-banner scan --adapter fake    # offline; no hardware needed
+blueaudit guided                              # interactive setup
+```
+
+For installation, follow the [Kali Linux steps](#-installation-on-kali-linux-step-by-step).
+Only audit devices you own or have explicit permission to test. **Hardware behavior,
+including live Classic discovery, still needs verification on physical adapters.**
 
 ## 📝 Description
 
@@ -63,7 +81,7 @@ Everything runs locally with **no telemetry**. Security facts that cannot be ver
 - **Firmware:** read-only legal-firmware static analysis; strings; secret marker scan without printing secret values; known private-key marker; entropy; embedded signature; sha256; signature not invented; no CVE claims without a source.
 - **Terminal output:** live scan events, human-readable on a terminal or newline-delimited JSON for scripts; monitoring emits JSON samples. No automatic scan report files.
 - **Pipeline:** combined discovery, authorized audit, and terminal findings.
-- **Powerful additions:** `monitor`, `snapshot`, `diff`, `gatt-diff`, `classic-diff`, `bonding-diff`, `pairing-review`, `probe`, `capture-safe`, `pcap-stats`, `replay`, safe fuzz profiles + `fuzz-anomaly`, `firmware-sbom`, `firmware-verify`, `firmware-diff`, `firmware-advisories`, `policy`, `finding-diff`, `history`. All remain authorized-only, local-first, secret-safe, unknown-not-secure, no firmware flashing, no brute-force, no out-of-scope capture, no hardware claims.
+- **Powerful additions:** `monitor`, `snapshot`, `diff`, `gatt-diff`, `classic-diff`, `bonding-diff`, `pairing-review`, `probe`, `capture-safe`, `pcap-stats`, `replay`, safe fuzz profiles and anomaly analysis, `firmware-sbom`, `firmware-verify`, `firmware-diff`, `firmware-advisories`, `policy`, `finding-diff`, `history`. All remain authorized-only, local-first, secret-safe, unknown-not-secure, no firmware flashing, no brute-force, no unauthorized capture, no hardware claims.
 - **Defensive attack-class readiness:** `threat-check`, `scan --threat-profile attack-classes`; maps 20 attack classes to evidence + remediation: BlueSnarfing, BlueBugging, BlueBorne, BlueJacking, Bluetooth MITM, Bluetooth spoofing, Bluetooth eavesdropping, pairing downgrade, PIN brute-force readiness, Bluetooth DoS readiness, KNOB, BIAS, BLESA, SweynTooth, GATT Unauthorized Access, GATT Write Abuse, Replay Attack, BLE Tracking, BLE Relay Attack, and Just Works Pairing Abuse. **No offensive capability**; no unauthorized access, data extraction, message sending, impersonation, interception/manipulation, unauthorized listening, pairing downgrade, PIN brute-force, lockout bypass, flooding/jamming, DoS, or hardware claims. Unknown/unverified not secure.
 
 ## 📋 Requirements
@@ -88,7 +106,7 @@ sudo apt upgrade -y        # optional, recommended on a fresh install
 ### Step 2 — Install system dependencies
 
 ```bash
-sudo apt install -y git python3 python3-pip python3-venv bluez bluez-tools dbus
+sudo apt install -y git python3 python3-pip python3-venv bluez bluez-tools dbus rfkill
 ```
 
 - `bluez` provides the Bluetooth stack plus `bluetoothctl` and `btmon` (used by the `capture` command).
@@ -105,7 +123,8 @@ python3 --version
 ```bash
 sudo systemctl enable --now bluetooth
 sudo rfkill unblock bluetooth
-bluetoothctl show        # should show "Powered: yes" after: bluetoothctl power on
+bluetoothctl power on
+bluetoothctl show        # check for "Powered: yes"
 ```
 
 > 💡 **VM users:** a hypervisor does not expose the host's built-in Bluetooth by default. Pass through a USB Bluetooth adapter to the Kali VM (e.g. VirtualBox/VMware USB filtering), or use a machine with a real adapter.
@@ -202,7 +221,7 @@ blueaudit --no-banner capture --output capture.pcap --duration 10 --authorized-e
 blueaudit --no-banner decode capture.pcap
 ```
 
-Capture requires an authorized address or `--authorized-environment`, and uses the BlueZ `btmon` tool installed in Step 2.
+Capture requires an authorized address or `--authorized-environment`, and uses the BlueZ `btmon` tool installed in Step 2. Use `--authorized-environment` **only** when you have permission to capture the entire environment. Capture files may contain sensitive traffic or credentials: protect them and delete them when no longer needed.
 
 ### Updating later
 
@@ -214,12 +233,26 @@ pip install '.[all]'
 ### Uninstalling
 
 ```bash
+pip uninstall blueaudit         # optional; run while the venv is active
 deactivate                      # leave the virtual environment
-pip uninstall blueaudit         # run this inside the venv, before deactivate, if preferred
 rm -rf .venv                    # optional cleanup
 ```
 
 ## 🚀 Usage
+
+| Goal | Command |
+|---|---|
+| Guided setup | `blueaudit guided` |
+| List adapters and check power | `blueaudit adapters --health` |
+| Offline demo | `blueaudit scan --adapter fake` |
+| Live BLE scan | `blueaudit scan --adapter bleak --timeout 10` |
+| Live Classic scan | `blueaudit scan --adapter bluez --timeout 10` |
+| Stream JSON events | `blueaudit --no-banner scan --output-style json` |
+| Command help | `blueaudit --help` or `blueaudit scan --help` |
+
+Global options such as `--no-banner` go **before** the subcommand; scan-specific
+options go after `scan`. Results may contain device identifiers: protect terminal
+logs and any explicitly saved data.
 
 ```bash
 blueaudit --version
@@ -257,7 +290,7 @@ Monitor, snapshot, and defensive threat-readiness checks:
 ```bash
 blueaudit --no-banner monitor --adapter bleak --max-samples 10
 blueaudit --no-banner snapshot --adapter bleak --output snapshot.json
-blueaudit --no-banner threat-check --threat just_works_pairing_abuse --evidence evidence.json
+blueaudit --no-banner threat-check --threat just_works_pairing_abuse --evidence @evidence.json
 blueaudit --no-banner scan --adapter bleak --threat-profile attack-classes
 ```
 
@@ -301,12 +334,13 @@ write report files. Existing saved reports are not deleted.
 ## 🐍 Python API
 
 ```python
+import asyncio
 from blueaudit.adapters.fake import FakeAdapter
 from blueaudit.orchestrator import run_pipeline
 from blueaudit.scope import AuthorizationScope
 
 scope = AuthorizationScope(owned_addresses={"AA:BB:CC:DD:EE:FF"}, authorized_addresses=set())
-result = await run_pipeline(FakeAdapter(), scope, active=False)
+result = asyncio.run(run_pipeline(FakeAdapter(), scope, active=False))
 print(result.to_dict())
 ```
 
@@ -337,7 +371,6 @@ Record device metadata locally (do not put passwords, keys, or other secrets in 
 blueaudit --no-banner inventory --db inventory.db put --address AA:BB:CC:DD:EE:FF \
   --name "Lab headset" --ownership owned --tag lab
 blueaudit --no-banner inventory --db inventory.db list
-blueaudit --no-banner inventory --db inventory.db remove --address AA:BB:CC:DD:EE:FF
 ```
 
 To compare a scan against the inventory and update last-seen timestamps for known
@@ -352,10 +385,11 @@ that an entry was not observed during this scan; unrecognized does not imply a
 threat. Randomized addresses can change. Observations of unrecognized devices
 are not added to the inventory automatically.
 
-To compare collected GATT and pairing information against an existing explicit
-snapshot, use an active scan with authorized addresses:
+To compare collected GATT and pairing information, first create an explicit
+active snapshot of your authorized device, then scan against it:
 
 ```bash
+blueaudit --no-banner snapshot --active --owned AA:BB:CC:DD:EE:FF --output snapshot.json
 blueaudit --no-banner scan --active --owned AA:BB:CC:DD:EE:FF --baseline snapshot.json
 ```
 
@@ -369,7 +403,7 @@ explicitly for active operations. The database is local and is not encrypted by 
 Offline firmware advisory matching requires an exact package and version in both the
 input and the imported advisory; a match is not proof that a device is vulnerable.
 Use `firmware-advisories advisories.json --package PACKAGE --fw-version VERSION --explain`
-for match evidence and uncertainty. Maintain the offline advisory file yourself; no
+for match evidence and uncertainty (prepend `blueaudit --no-banner` to run it). Maintain the offline advisory file yourself; no
 network updates or advisory provenance verification are performed.
 
 ### Physical adapter verification checklist
