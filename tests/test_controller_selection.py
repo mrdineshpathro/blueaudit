@@ -83,7 +83,7 @@ class ControllerSelectionTests(unittest.TestCase):
                  patch('blueaudit.cli.select_controller', side_effect=lambda interface: original_select(interface, sysfs=root)), \
                  patch('blueaudit.cli.BleakAdapter') as backend, \
                  patch('blueaudit.cli.run_pipeline', new_callable=AsyncMock, return_value=AuditResult()) as pipeline:
-                self.assertEqual(main(['--no-banner', 'scan', '--report-dir', tmp, '--formats', 'json']), 0)
+                self.assertEqual(main(['--no-banner', 'scan']), 0)
             self.assertEqual(backend.call_args.kwargs['interface'], 'hci2')
             pipeline.assert_awaited_once()
 
@@ -153,9 +153,9 @@ class ControllerSelectionTests(unittest.TestCase):
     def test_cli_fake_offline_and_no_hardware_error(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
             with patch('blueaudit.cli.select_controller', side_effect=ControllerUnavailable('No Bluetooth controller found')) as select:
-                self.assertEqual(main(['--no-banner', 'scan', '--adapter', 'fake', '--report-dir', tmp, '--formats', 'json']), 0)
+                self.assertEqual(main(['--no-banner', 'scan', '--adapter', 'fake']), 0)
                 select.assert_not_called()
-                self.assertEqual(main(['--no-banner', 'scan', '--report-dir', tmp]), 2)
+                self.assertEqual(main(['--no-banner', 'scan']), 2)
                 self.assertIn('No Bluetooth controller found', err.getvalue())
 
     def test_cli_selects_requested_interface_and_surfaces_discovery_failure(self):
@@ -165,7 +165,7 @@ class ControllerSelectionTests(unittest.TestCase):
                  patch('blueaudit.cli.BleakAdapter') as backend, \
                  patch('blueaudit.cli.run_pipeline', new_callable=AsyncMock,
                        return_value=AuditResult(notes=['Discovery failed; returning empty safe result: powered off'])):
-                code = main(['--no-banner', 'scan', '--interface', 'hci2', '--report-dir', tmp])
+                code = main(['--no-banner', 'scan', '--interface', 'hci2'])
             self.assertEqual(code, 2)
             select.assert_called_once_with('hci2')
             self.assertEqual(backend.call_args.kwargs['interface'], 'hci2')

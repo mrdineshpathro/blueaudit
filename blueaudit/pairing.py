@@ -93,6 +93,15 @@ def audit_pairing(info: PairingInfo) -> list[Finding]:
     findings: list[Finding] = []
     address = info.address
 
+    unknown_fields = [name for name in ("secure_connections", "mitm_protection", "bonding", "trusted", "legacy_pairing") if getattr(info, name) is None]
+    if info.mode == PairingMode.UNKNOWN or unknown_fields:
+        findings.append(Finding(
+            title="Pairing security information unverified", severity=Severity.INFO,
+            description="The backend could not verify one or more pairing properties; unknown does not mean secure.",
+            evidence={"address": address, "mode": info.mode.value, "unknown_fields": unknown_fields},
+            remediation="Review pairing and bonding settings with trusted device documentation or management tools.",
+            confidence="unverified", category="pairing"))
+
     if info.mode == PairingMode.JUST_WORKS:
         findings.append(
             Finding(

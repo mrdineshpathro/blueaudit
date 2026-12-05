@@ -43,11 +43,17 @@ def diff_gatt(before: GattProfile, after: GattProfile) -> dict[str, Any]:
     b = shape(before)
     a = shape(after)
     changed = [k for k in b.keys() & a.keys() if b[k] != a[k]]
+    before_services = {service.uuid for service in before.services}
+    after_services = {service.uuid for service in after.services}
+    added_services = sorted(after_services - before_services)
+    removed_services = sorted(before_services - after_services)
     return {
         "added": sorted(a.keys() - b.keys()),
         "removed": sorted(b.keys() - a.keys()),
+        "added_services": added_services,
+        "removed_services": removed_services,
         "changed_items": [{"service_uuid": k[0], "characteristic_uuid": k[1], "before": b[k], "after": a[k]} for k in sorted(changed)],
-        "changed": bool(changed or (a.keys() - b.keys()) or (b.keys() - a.keys())),
+        "changed": bool(changed or (a.keys() - b.keys()) or (b.keys() - a.keys()) or added_services or removed_services),
     }
 
 

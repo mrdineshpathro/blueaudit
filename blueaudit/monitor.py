@@ -38,6 +38,7 @@ async def monitor_devices(
     interval: float = 1.0,
     timeout: float = 5.0,
     sleep: SleepFn = asyncio.sleep,
+    on_sample: Callable[[MonitorSample], None] | None = None,
 ) -> list[MonitorSample]:
     samples: list[MonitorSample] = []
     history: dict[str, list[int]] = {}
@@ -62,6 +63,8 @@ async def monitor_devices(
                 fluctuation_by_address=fluctuation,
             )
         )
+        if on_sample is not None:
+            on_sample(samples[-1])
         if len(samples) < count and interval > 0:
             await sleep(interval)
     return samples

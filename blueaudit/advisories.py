@@ -36,3 +36,17 @@ def match_advisories(
             matches.append(adv)
             break
     return matches
+
+
+def explain_advisory_matches(advisories: list[dict[str, Any]], package: str, version: str) -> dict[str, Any]:
+    """Describe exact local matches without assuming the supplied identity is verified."""
+    matches = match_advisories([], advisories, package=package, version=version)
+    return {
+        "input": {"package": package, "version": version, "source": "user supplied"},
+        "matches": [{"advisory": item, "confidence": "possible_exact_match",
+                     "evidence": {"package": package, "version": version},
+                     "note": "Identity, applicability and advisory provenance require independent verification."}
+                    for item in matches],
+        "vulnerability_confirmed": False,
+        "note": "No match does not establish security; advisory data may be incomplete or outdated.",
+    }
