@@ -77,6 +77,21 @@ def controller_address(interface: str, *, sysfs: Path = Path('/sys/class/bluetoo
     return address
 
 
+def _rfkill_blocked(controller: Path) -> bool | None:
+    """Read controller-associated rfkill state; missing or ambiguous data is unknown."""
+    try:
+        nodes = list(controller.glob('device/rfkill/rfkill*')) + list(controller.glob('device/rfkill[0-9]*'))
+        states = []
+        for node in nodes:
+            values = [(node / field).read_text().strip() for field in ('soft', 'hard')]
+            if any(value not in {'0', '1'} for value in values):
+                return None
+            states.extend(value == '1' for value in values)
+        return any(states) if states else None
+    except OSError:
+        return None
+
+
 def list_controllers(*, sysfs: Path = Path('/sys/class/bluetooth')) -> list[dict[str, str | None]]:
     """List kernel-visible HCI names and addresses; unsupported status is unknown."""
     if sys.platform != 'linux':
@@ -94,7 +109,7 @@ def list_controllers(*, sysfs: Path = Path('/sys/class/bluetooth')) -> list[dict
             address = controller_address(name, sysfs=sysfs)
         except ControllerUnavailable:
             address = None
-        result.append({'interface': name, 'address': address, 'powered': None, 'blocked': None,
+        result.append({'interface': name, 'address': address, 'powered': None, 'blocked': _rfkill_blocked(sysfs / name),
                        'capabilities': None})
     return result
 
@@ -109,6 +124,8 @@ def controller_health(controllers: list[dict]) -> list[dict]:
         result = dict(item)
         result['name'] = None
         result['advice'] = []
+        if result.get('blocked') is True:
+            result['advice'].append('Controller is rfkill-blocked; check rfkill before enabling it.')
         if not result.get('address'):
             result['advice'].append('Controller address unavailable; check adapter and permissions.')
         elif shutil.which('bluetoothctl') is None:

@@ -189,4 +189,12 @@ def gatt_findings(profile: GattProfile) -> list[Finding]:
                         category="gatt-permission",
                     )
                 )
+            elif perms.can_read and perms.encryption_required_read is None:
+                findings.append(Finding(
+                    title="Readable GATT characteristic encryption requirement unverified",
+                    severity=Severity.INFO,
+                    description="Read capability is advertised, but its encryption requirement is unknown.",
+                    evidence=evidence,
+                    remediation="Check the device configuration and verify protections for sensitive data.",
+                    confidence="unverified", category="gatt-permission"))
     return findings

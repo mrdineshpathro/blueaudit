@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.2.0-2563eb" alt="Version 0.2.0">
+  <img src="https://img.shields.io/badge/Version-0.3.0-2563eb" alt="Version 0.3.0">
   <img src="https://img.shields.io/badge/Python-%3E%3D3.11-3776AB?logo=python&logoColor=white" alt="Python >= 3.11">
   <img src="https://img.shields.io/badge/Platform-Kali%20Linux%20%7C%20Linux-367BF0?logo=kali-linux&logoColor=white" alt="Kali Linux">
   <img src="https://img.shields.io/badge/License-MIT-green" alt="License MIT">
@@ -158,7 +158,7 @@ blueaudit --no-banner scan --adapter fake
 
 If this succeeds, blueaudit is installed correctly. 🎉 Scans show readable live terminal events (or newline-delimited JSON when output is redirected) and do not create report files.
 BLE sightings appear during the scan; findings and active-audit details appear as processing completes.
-The BlueZ Classic backend currently returns devices after its discovery window, rather than live.
+The BlueZ Classic backend streams discovery notifications during the scan (hardware behavior still needs verification).
 Monitoring prints each sample as it completes. The explicit `snapshot`, `capture`, and `history`
 commands can still write local data when requested; previously saved reports are not deleted.
 
@@ -292,9 +292,9 @@ blueaudit --no-banner adapters --health
 
 The health command queries BlueZ for the controller name and power state. It
 never changes controller settings. If unavailable, the status is unknown;
-blocked status and supported capabilities are not yet detected. BLE sightings
-are streamed as they arrive; the Classic backend remains buffered. Hardware
-behavior has not been verified on physical adapters. Explicit `snapshot`,
+rfkill block status is shown when available; supported capabilities may remain unknown.
+BLE and Classic sightings are streamed as they arrive. Hardware behavior has not
+been verified on physical adapters. Explicit `snapshot`,
 `capture`, and `history` commands may still save data; normal scans do not
 write report files. Existing saved reports are not deleted.
 
@@ -340,11 +340,54 @@ blueaudit --no-banner inventory --db inventory.db list
 blueaudit --no-banner inventory --db inventory.db remove --address AA:BB:CC:DD:EE:FF
 ```
 
+To compare a scan against the inventory and update last-seen timestamps for known
+entries, explicitly opt in:
+
+```bash
+blueaudit --no-banner scan --inventory-db inventory.db
+```
+
+The terminal displays unrecognized and not-seen addresses. Not seen means only
+that an entry was not observed during this scan; unrecognized does not imply a
+threat. Randomized addresses can change. Observations of unrecognized devices
+are not added to the inventory automatically.
+
+To compare collected GATT and pairing information against an existing explicit
+snapshot, use an active scan with authorized addresses:
+
+```bash
+blueaudit --no-banner scan --active --owned AA:BB:CC:DD:EE:FF --baseline snapshot.json
+```
+
+Only successfully collected profiles for addresses present in both snapshots and
+explicitly authorized are compared. Missing data is not treated as a secure result
+or proof a device is absent. The scan does not update the baseline.
+
 Inventory records are user-supplied metadata, **not proof of ownership or authorization**.
 They do not grant permission or change scan scope; provide `--owned` or `--authorized`
 explicitly for active operations. The database is local and is not encrypted by blueaudit.
 Offline firmware advisory matching requires an exact package and version in both the
 input and the imported advisory; a match is not proof that a device is vulnerable.
+Use `firmware-advisories advisories.json --package PACKAGE --fw-version VERSION --explain`
+for match evidence and uncertainty. Maintain the offline advisory file yourself; no
+network updates or advisory provenance verification are performed.
+
+### Physical adapter verification checklist
+
+Automated tests use fake or mocked backends and cannot establish hardware
+compatibility. On an authorized Kali host, test each built-in or USB adapter:
+
+1. Run `blueaudit --no-banner adapters --health` and compare its state with
+   `bluetoothctl list`, `bluetoothctl show`, and `rfkill list`.
+2. Run `blueaudit scan --adapter bleak --timeout 15` and verify that an owned,
+   advertising BLE device appears during discovery. Try `--interface hciN`
+   if more than one adapter is available.
+3. Run `blueaudit scan --adapter bluez --timeout 15` and check that an owned
+   discoverable Classic device appears. Bluetooth and BlueZ versions may vary.
+4. Only with explicit permission, use `--active --owned ADDRESS` for an owned
+   test device. Confirm unknown security properties remain marked unverified.
+5. Repeat after disconnecting or blocking the adapter and verify errors are clear;
+   do not interpret missing discoveries as proof that a device is absent or safe.
 
 ## 🔧 Troubleshooting (Kali Linux)
 

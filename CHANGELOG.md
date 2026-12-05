@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.3.0
+
+- Stream scan results to the terminal instead of generating automatic scan report files; human view and newline-delimited JSON are available.
+- Add guided scan setup, adapter power and rfkill checks when available, and live BLE and BlueZ discovery notifications.
+- Add opt-in inventory observations and last-seen timestamps, plus authorized snapshot baseline comparisons for GATT and pairing changes.
+- Surface unverified pairing and GATT read protection, finding evidence, severity summaries, and optional explained offline advisory matches.
+- Update the README with usage, limitations, and a physical-adapter verification checklist.
+- Hardware compatibility has not been verified against physical Bluetooth controllers. Unsupported capability, pairing and permission data remain unknown, not secure.
+- Explicit capture, snapshot and history commands still save data when requested. Legacy Python report APIs remain available, but scans do not generate reports.
+
 ## v0.2.0
 
 - Detect Linux Bluetooth controllers and offer interactive selection before hardware operations; allow an explicit interface or automatic selection for non-interactive use.

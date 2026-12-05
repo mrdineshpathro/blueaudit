@@ -5,11 +5,14 @@ Offline tests cover parsing; hardware behavior is not claimed verified.
 """
 from __future__ import annotations
 
+import asyncio
+import os
 import re
 import shutil
 import subprocess
 import tempfile
 import time
+from typing import Callable
 
 from ..classic import SdpRecord
 from ..gatt import GattProfile
@@ -132,6 +135,57 @@ class BluezClassicAdapter:
             raise RuntimeError("bluetoothctl not found; install BlueZ.")
         text = self._ctl("devices", timeout=5.0, scan_seconds=max(0.0, timeout))
         return parse_bluetoothctl_devices(text)
+
+    async def discover_stream(self, timeout: float, on_device: Callable[[Device], None]) -> list[Device]:
+        """Stream BlueZ discovery notifications from one selected-controller session."""
+        if shutil.which("bluetoothctl") is None:
+            raise RuntimeError("bluetoothctl not found; install BlueZ.")
+        address = controller_address(self.interface) if self.interface else None
+        env = {**os.environ, "LC_ALL": "C", "TERM": "dumb"}
+        proc = await asyncio.create_subprocess_exec("bluetoothctl", stdin=asyncio.subprocess.PIPE,
+                                                     stdout=asyncio.subprocess.PIPE,
+                                                     stderr=asyncio.subprocess.STDOUT, env=env)
+        assert proc.stdin is not None and proc.stdout is not None
+        devices: dict[str, Device] = {}
+        errors = ("not available", "failed to select", "no default controller", "failed to start discovery", "no controller available")
+        try:
+            if address:
+                proc.stdin.write(f"select {address}\n".encode())
+            proc.stdin.write(b"scan on\n")
+            await proc.stdin.drain()
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + max(0.0, timeout)
+            while loop.time() < deadline:
+                try:
+                    line = await asyncio.wait_for(proc.stdout.readline(), timeout=max(0.001, deadline - loop.time()))
+                except asyncio.TimeoutError:
+                    break
+                if not line:
+                    raise RuntimeError("bluetoothctl exited during discovery; check Bluetooth service and adapter.")
+                text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", line.decode('utf-8', 'replace'))
+                if any(error in text.lower() for error in errors):
+                    raise RuntimeError("BlueZ discovery failed; check the controller and Bluetooth service.")
+                # [NEW] notifications represent sightings; [CHG] lines are property updates.
+                match = re.search(r"\[NEW\]\s+Device\s+((?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})(?:\s+([^\r\n]+))?", text)
+                if match:
+                    addr = match.group(1).upper()
+                    device = Device(address=addr, name=match.group(2), classic=True, ble=False,
+                                    discoverable=None, connectable=None)
+                    if addr not in devices:
+                        devices[addr] = device
+                        on_device(device)
+            return list(devices.values())
+        finally:
+            if proc.returncode is None:
+                try:
+                    proc.stdin.write(b"scan off\nquit\n")
+                    await proc.stdin.drain()
+                    await asyncio.wait_for(proc.wait(), timeout=3)
+                except (BrokenPipeError, ConnectionResetError, asyncio.TimeoutError):
+                    if proc.returncode is None:
+                        proc.kill()
+                        await proc.wait()
+            proc.stdin.close()
 
     async def gatt_enumerate(self, address: str) -> GattProfile:
         self._require_scope(address)
