@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from .adapters.base import BluetoothAdapter
-from .gatt import inspect_permissions
+from .gatt import GattProfile, inspect_permissions
 from .scope import AuthorizationScope
 
 
