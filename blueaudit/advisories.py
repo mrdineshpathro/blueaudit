@@ -1,0 +1,36 @@
+"""Optional offline advisory import. No network; no fabricated CVE matches."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+
+def load_offline_advisories(path: Path | str) -> list[dict[str, Any]]:
+    data = json.loads(Path(path).read_text())
+    if isinstance(data, dict):
+        data = data.get("advisories", [])
+    return [x for x in data if isinstance(x, dict)]
+
+
+def match_advisories(
+    packages: list[dict[str, Any]],
+    advisories: list[dict[str, Any]],
+    package: str | None = None,
+    version: str | None = None,
+) -> list[dict[str, Any]]:
+    # Existing call style match_advisories(packages, advisories, pkg, version) not needed; accept explicit lists.
+    advs = advisories
+    if package is not None and version is not None:
+        packages = [{"package": package, "version": version}]
+    matches: list[dict[str, Any]] = []
+    for adv in advs:
+        pkg_name = adv.get("package") or adv.get("name")
+        ver = adv.get("version")
+        for pkg in packages:
+            if pkg_name and pkg_name != pkg.get("package") and pkg_name != pkg.get("name"):
+                continue
+            if ver and ver != pkg.get("version"):
+                continue
+            matches.append(adv)
+    return matches

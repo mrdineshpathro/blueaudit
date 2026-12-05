@@ -1,0 +1,130 @@
+"""Classic Bluetooth BlueZ adapter.
+
+Requires Linux BlueZ `bluetoothctl` / `sdptool` and appropriate permissions.
+Offline tests cover parsing; hardware behavior is not claimed verified.
+"""
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+
+from ..classic import SdpRecord
+from ..gatt import GattProfile
+from ..models import Device
+from ..pairing import PairingInfo, PairingMode
+from ..scope import AuthorizationScope, ScopeViolation
+
+BLE_BASE = "0000{uuid:04x}-0000-1000-8000-00805f9b34fb"
+
+
+def _norm_addr(address: str) -> str:
+    raw = address.strip().upper().replace("-", ":").replace(".", ":").replace(":", "")
+    if len(raw) == 12:
+        try:
+            bytes.fromhex(raw)
+            return ":".join(raw[i : i + 2] for i in range(0, 12, 2))
+        except ValueError:
+            pass
+    return address.strip().upper().replace("-", ":").replace(".", ":")
+
+
+def parse_bluetoothctl_devices(text: str) -> list[Device]:
+    devices: list[Device] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("Device "):
+            continue
+        parts = line.split(None, 2)
+        if len(parts) < 2:
+            continue
+        address = _norm_addr(parts[1])
+        name = parts[2] if len(parts) >= 3 else None
+        devices.append(Device(address=address, name=name, classic=True, ble=False, discoverable=None, connectable=None))
+    return devices
+
+
+def _uuid16_to_full(value: str) -> str:
+    value = value.lower()
+    if len(value) == 4:
+        return BLE_BASE.format(uuid=int(value, 16))
+    return value
+
+
+def parse_sdptool_records(text: str) -> list[SdpRecord]:
+    records: list[SdpRecord] = []
+    uuids = re.findall(r"UUID:\s*(?:0x)?([0-9A-Fa-f]{4,32})", text)
+    service_name = None
+    for line in text.splitlines():
+        if line.lower().startswith("service name:"):
+            service_name = line.split(":", 1)[1].strip()
+    for uuid in uuids:
+        if len(uuid) == 4:
+            full = _uuid16_to_full(uuid)
+        elif len(uuid) == 32:
+            full = f"{uuid[0:8]}-{uuid[8:12]}-{uuid[12:16]}-{uuid[16:20]}-{uuid[20:32]}".lower()
+        else:
+            full = uuid.lower()
+        records.append(SdpRecord(uuid=full, service_name=service_name, attributes={}))
+    return records
+
+
+class BluezClassicAdapter:
+    def __init__(self, scope: AuthorizationScope | None = None) -> None:
+        self.scope = scope
+
+    def _require_scope(self, address: str) -> None:
+        if self.scope is None:
+            raise ScopeViolation("BluezClassicAdapter requires AuthorizationScope for active operations.")
+        self.scope.require_authorized(address, active=True)
+
+    def _run(self, cmd: list[str], timeout: float = 10.0) -> str:
+        try:
+            proc = subprocess.run(cmd, timeout=timeout, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        except subprocess.TimeoutExpired:
+            return ""
+        return proc.stdout
+
+    async def discover(self, timeout: float = 5.0) -> list[Device]:
+        if shutil.which("bluetoothctl") is None:
+            raise RuntimeError("bluetoothctl not found; install BlueZ.")
+        # Trigger scan briefly if supported; parsing works even if scan output varies.
+        self._run(["bluetoothctl", "--timeout", str(int(timeout)), "scan", "on"], timeout=timeout + 2.0)
+        self._run(["bluetoothctl", "scan", "off"], timeout=2.0)
+        text = self._run(["bluetoothctl", "devices"], timeout=5.0)
+        return parse_bluetoothctl_devices(text)
+
+    async def gatt_enumerate(self, address: str) -> GattProfile:
+        self._require_scope(address)
+        return GattProfile(address=address, services=[])
+
+    async def get_pairing_info(self, address: str) -> PairingInfo:
+        return PairingInfo(address=address, mode=PairingMode.UNKNOWN)
+
+    async def get_classic_sdp(self, address: str) -> list[SdpRecord]:
+        self._require_scope(address)
+        if shutil.which("sdptool") is None:
+            raise RuntimeError("sdptool not found; install BlueZ sdptool.")
+        text = self._run(["sdptool", "browse", _norm_addr(address)], timeout=10.0)
+        return parse_sdptool_records(text)
+
+    async def reconnect(self, address: str) -> bool:
+        self._require_scope(address)
+        if shutil.which("bluetoothctl") is None:
+            return False
+        out = self._run(["bluetoothctl", "connect", _norm_addr(address)], timeout=10.0)
+        return "connection successful" in out.lower()
+
+    async def is_encrypted(self, address: str) -> bool | None:
+        return None
+
+    async def is_bonded(self, address: str) -> bool | None:
+        return None
+
+    async def read_gatt(self, address: str, service_uuid: str, characteristic_uuid: str) -> bytes:
+        self._require_scope(address)
+        raise NotImplementedError("Classic Bluetooth adapter does not implement BLE GATT reads.")
+
+    async def write_gatt(self, address: str, service_uuid: str, characteristic_uuid: str, payload: bytes) -> None:
+        self._require_scope(address)
+        raise NotImplementedError("Classic Bluetooth adapter does not implement BLE GATT writes.")

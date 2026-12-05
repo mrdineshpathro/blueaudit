@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "blueaudit"
+version = "0.1.0"
+description = "Authorized Bluetooth security auditing tool"
+requires-python = ">=3.11"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "blueaudit contributors" }]
+dependencies = []
+
+[project.optional-dependencies]
+ble = ["bleak"]
+classic = []         # BlueZ/bluetoothctl/sdptool are system tools, not guaranteed PyPI packages
+pdf = []             # minimal local PDF renderer; no external service
+all = ["bleak"]
+dev = ["pytest"]
+
+[project.scripts]
+blueaudit = "blueaudit.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["blueaudit*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
