@@ -48,9 +48,13 @@ def _device_from_bleak(raw: Any, adv: Any = None) -> Device:
 
 
 class BleakAdapter:
-    def __init__(self, scope: AuthorizationScope | None = None, owned_only_writes: bool = True) -> None:
+    def __init__(self, scope: AuthorizationScope | None = None, owned_only_writes: bool = True, interface: str | None = None) -> None:
         self.scope = scope
         self.owned_only_writes = owned_only_writes
+        self.interface = interface
+
+    def _adapter_kwargs(self) -> dict[str, str]:
+        return {"adapter": self.interface} if self.interface else {}
 
     def _require_scope(self, address: str, active: bool = True) -> None:
         if self.scope is None:
@@ -59,7 +63,7 @@ class BleakAdapter:
 
     async def discover(self, timeout: float = 5.0) -> list[Device]:
         _require_bleak()
-        discovered = await BleakScanner.discover(timeout=timeout, return_adv=True)  # type: ignore[union-attr]
+        discovered = await BleakScanner.discover(timeout=timeout, return_adv=True, **self._adapter_kwargs())  # type: ignore[union-attr]
         devices: list[Device] = []
         # bleak returns dict[address] -> (BLEDevice, AdvertisementData) in modern versions.
         if isinstance(discovered, dict):
@@ -74,7 +78,7 @@ class BleakAdapter:
         self._require_scope(address)
         _require_bleak()
         profile = GattProfile(address=address, services=[])
-        async with BleakClient(address) as client:  # type: ignore[union-attr]
+        async with BleakClient(address, **self._adapter_kwargs()) as client:  # type: ignore[union-attr]
             services = client.services
             for service in services:
                 chars: list[GattCharacteristic] = []
@@ -114,7 +118,7 @@ class BleakAdapter:
         self._require_scope(address)
         _require_bleak()
         try:
-            async with BleakClient(address) as client:  # type: ignore[union-attr]
+            async with BleakClient(address, **self._adapter_kwargs()) as client:  # type: ignore[union-attr]
                 return bool(client.is_connected)
         except Exception:  # noqa: BLE001
             return False
@@ -129,7 +133,7 @@ class BleakAdapter:
     async def read_gatt(self, address: str, service_uuid: str, characteristic_uuid: str) -> bytes:
         self._require_scope(address)
         _require_bleak()
-        async with BleakClient(address) as client:  # type: ignore[union-attr]
+        async with BleakClient(address, **self._adapter_kwargs()) as client:  # type: ignore[union-attr]
             return bytes(await client.read_gatt_char(characteristic_uuid))
 
     async def write_gatt(self, address: str, service_uuid: str, characteristic_uuid: str, payload: bytes) -> None:
@@ -139,5 +143,5 @@ class BleakAdapter:
         if self.owned_only_writes and not self.scope.is_owned(address):
             raise ScopeViolation("write_gatt requires an owned target; authorized-only scope is insufficient.")
         _require_bleak()
-        async with BleakClient(address) as client:  # type: ignore[union-attr]
+        async with BleakClient(address, **self._adapter_kwargs()) as client:  # type: ignore[union-attr]
             await client.write_gatt_char(characteristic_uuid, payload)
