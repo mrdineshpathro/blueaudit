@@ -26,7 +26,6 @@
 > ⚠️ **Authorized use only.** Test only devices you own or have explicit written permission to assess.
 > No telemetry. Local-first. No third-party promo injected. No credential printing. No firmware flashing. No out-of-scope active auditing.
 
-**Tags:** `bluetooth` · `bluetooth-security` · `ble` · `bluetooth-low-energy` · `security-audit` · `kali-linux` · `python` · `bluez` · `bleak` · `gatt` · `wireless-security` · `cybersecurity` · `infosec`
 
 ---
 
