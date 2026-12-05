@@ -75,3 +75,25 @@ def controller_address(interface: str, *, sysfs: Path = Path('/sys/class/bluetoo
     if not re.fullmatch(r'(?:[0-9A-F]{2}:){5}[0-9A-F]{2}', address):
         raise ControllerUnavailable(f'Invalid controller address for {interface}.')
     return address
+
+
+def list_controllers(*, sysfs: Path = Path('/sys/class/bluetooth')) -> list[dict[str, str | None]]:
+    """List kernel-visible HCI names and addresses; unsupported status is unknown."""
+    if sys.platform != 'linux':
+        raise ControllerUnavailable('Adapter listing is only supported on Linux.')
+    try:
+        names = sorted((p.name for p in sysfs.iterdir() if re.fullmatch(r'hci(?:0|[1-9][0-9]*)', p.name)),
+                       key=lambda name: int(name[3:]))
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        raise ControllerUnavailable(f'Cannot list Bluetooth controllers: {exc}') from exc
+    result = []
+    for name in names:
+        try:
+            address = controller_address(name, sysfs=sysfs)
+        except ControllerUnavailable:
+            address = None
+        result.append({'interface': name, 'address': address, 'powered': None, 'blocked': None,
+                       'capabilities': None})
+    return result

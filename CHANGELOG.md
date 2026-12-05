@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.0
+
+- Detect Linux Bluetooth controllers and offer interactive selection before hardware operations; allow an explicit interface or automatic selection for non-interactive use.
+- List kernel-visible controllers with `adapters`; power, block status and capabilities remain unknown where not verified.
+- Manage an explicit local SQLite device inventory. Inventory entries do not grant authorization; active operations still require explicit scope.
+- Match offline firmware advisories only when both package and version match exactly; a match alone is not proof of vulnerability.
+- Add the logo, support QR code, project links and step-by-step Kali Linux installation guide.
+- Physical Bluetooth hardware behavior has not been verified for these changes. The broader ten-feature roadmap remains in progress.
+
 ## v0.1.0
 
 - Initial `blueaudit` release.
